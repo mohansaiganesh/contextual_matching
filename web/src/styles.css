@@ -66,6 +66,15 @@
   color: var(--text);
 }
 
+/* Without a chosen theme, the operating system decides. */
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+
 * {
   box-sizing: border-box;
   margin: 0;
@@ -128,6 +137,25 @@ ol {
   padding-block: var(--space-2);
 }
 
+/* Narrow: the theme control stays next to the name and the text goes below. */
+.bar > p {
+  flex-basis: 100%;
+  order: 1;
+}
+
+.themes {
+  margin-left: auto;
+}
+
+.segments.themes button {
+  width: var(--target);
+  padding: 0;
+}
+
+.themes button:not([aria-pressed='true']) {
+  color: var(--muted-text);
+}
+
 .model-status {
   display: flex;
   align-items: baseline;
@@ -171,6 +199,11 @@ main,
 }
 
 @media (min-width: 48rem) {
+  .bar > p {
+    flex-basis: auto;
+    order: 0;
+  }
+
   .bar,
   .columns {
     padding-inline: var(--space-8);

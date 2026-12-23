@@ -123,6 +123,8 @@ cmatch serve                      # http://127.0.0.1:8000
 While working on the page, run `cmatch serve` and `npm run dev` side by side instead. Uploaded
 resumes are processed in memory and are not saved.
 
+The page follows the system theme, or the light or dark theme chosen at the top right.
+
 ## Project structure
 
 ```

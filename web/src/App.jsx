@@ -5,6 +5,7 @@ import { fileProblem, MAX_FILES } from './files.js'
 import ResumeList, { EmptyList } from './ResumeList.jsx'
 import { createSampleFiles, sampleJobDescription } from './samples.js'
 import { Mark } from './ScoreScale.jsx'
+import ThemeControl from './ThemeControl.jsx'
 
 const MAX_DESCRIPTION_CHARS = 20000
 // With fewer resumes, keyword matching cannot tell which words are distinctive.
@@ -223,6 +224,7 @@ export default function App() {
               </span>
             </p>
           )}
+          <ThemeControl />
         </div>
       </header>
 
