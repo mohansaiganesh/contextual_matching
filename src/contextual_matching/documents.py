@@ -18,16 +18,22 @@ def clean_text(text: str) -> str:
 
 
 def extract_text(filename: str, content: bytes) -> str:
+    """The text to rank, on one line."""
+    return clean_text(read_text(filename, content))
+
+
+def read_text(filename: str, content: bytes) -> str:
+    """The text to show to a person, with its line breaks."""
     extension = Path(filename).suffix.lower()
     readers = {".txt": _read_txt, ".pdf": _read_pdf, ".docx": _read_docx}
     if extension not in readers:
         supported = ", ".join(SUPPORTED_EXTENSIONS)
         raise DocumentError(f"{filename}: unsupported file type. Use {supported}.")
     try:
-        text = clean_text(readers[extension](content))
+        text = readers[extension](content)
     except Exception as error:
         raise DocumentError(f"{filename}: the file could not be read.") from error
-    if not text:
+    if not text.strip():
         hint = " It may be a scanned image." if extension == ".pdf" else ""
         raise DocumentError(f"{filename}: no text found.{hint}")
     return text

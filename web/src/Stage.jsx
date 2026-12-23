@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react'
 import FileName from './FileName.jsx'
+import { isText } from './files.js'
 import { placeSheets, RULE } from './stage.js'
 
 // About one printed page.
 const EXCERPT_BYTES = 2400
-
-const isText = (file) => file.name.toLowerCase().endsWith('.txt')
 
 /** The first lines of a TXT file. The browser cannot read the text of a PDF or DOCX file. */
 function useExcerpt(file) {
@@ -28,7 +27,7 @@ function useExcerpt(file) {
   return excerpt
 }
 
-function Sheet({ file, place, position, active, onActive }) {
+function Sheet({ file, place, position, active, onActive, onOpen }) {
   const excerpt = useExcerpt(file)
   return (
     <div
@@ -36,6 +35,7 @@ function Sheet({ file, place, position, active, onActive }) {
       style={{ '--across': place.across, '--size': place.size }}
       onMouseEnter={() => onActive(file.name)}
       onMouseLeave={() => onActive(null)}
+      onClick={() => onOpen(file)}
     >
       <div className="sheet-shadow" />
       <div className="paper">
@@ -92,7 +92,7 @@ export function EmptyStage() {
  * Resumes as sheets of paper: the higher the score, the closer the sheet.
  * Hidden from screen readers because the list next to it says the same.
  */
-export default function Stage({ files, rows, order, ranked, active, onActive }) {
+export default function Stage({ files, rows, order, ranked, active, onActive, onOpen }) {
   const places = placeSheets(rows, order)
   const positions = new Map(rows.map(({ file, position }) => [file.name, position]))
   return (
@@ -111,6 +111,7 @@ export default function Stage({ files, rows, order, ranked, active, onActive }) 
               position={positions.get(file.name)}
               active={active === file.name}
               onActive={onActive}
+              onOpen={onOpen}
             />
           ))}
       </div>

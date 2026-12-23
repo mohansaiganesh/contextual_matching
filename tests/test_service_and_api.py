@@ -138,9 +138,25 @@ def test_api_rejects_bad_requests(client, monkeypatch):
     assert upload(client, good, method="magic").status_code == 422
     assert upload(client, [("a.png", b"x")]).status_code == 422
     assert upload(client, good, job="x" * 20_001).status_code == 413
-    assert upload(client, good * 11).status_code == 413
+    assert upload(client, good[:1] * (api.MAX_FILES + 1)).status_code == 413
     monkeypatch.setattr(api, "MAX_FILE_BYTES", 10)
     assert upload(client, good).status_code == 422
+
+
+def test_api_returns_text_with_line_breaks(client, monkeypatch):
+    def read(name, content):
+        return client.post("/api/text", files={"file": (name, content)})
+
+    response = read("a.docx", make_docx())
+    assert response.status_code == 200
+    assert response.json() == {"text": "Python developer\nDjango in a table"}
+
+    broken = read("a.docx", b"not a zip")
+    assert broken.status_code == 422
+    assert "could not be read" in broken.json()["detail"]
+
+    monkeypatch.setattr(api, "MAX_FILE_BYTES", 10)
+    assert read("a.txt", b"x" * 11).status_code == 413
 
 
 def test_api_health(client):

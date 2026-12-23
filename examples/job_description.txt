@@ -1,7 +1,0 @@
-Role summary: We are looking for a backend developer to design, build and maintain web services that support our internal reporting products. You will work with a small team to turn business needs into reliable, well tested software.
-
-Responsibilities: Develop REST APIs in Python using Django or Flask. Design relational database schemas and write efficient SQL queries. Write automated tests and take part in code reviews. Deploy services to a cloud platform and monitor them in production. Work with front end developers to define clear interfaces.
-
-Required qualifications: Bachelor's degree in computer science or a related field. Three or more years of experience in Python development. Experience with PostgreSQL or MySQL, Git and Linux.
-
-Desired qualifications: Experience with AWS, Docker and continuous integration. Knowledge of data processing with Pandas.

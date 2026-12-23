@@ -17,6 +17,13 @@ async function request(path, options) {
 
 export const getHealth = () => request('/api/health')
 
+/** The text of a file that the browser cannot read itself. */
+export async function readText(file, signal) {
+  const form = new FormData()
+  form.append('file', file)
+  return (await request('/api/text', { method: 'POST', body: form, signal })).text
+}
+
 export function rankResumes({ jobDescription, method, files, signal }) {
   const form = new FormData()
   form.append('job_description', jobDescription)

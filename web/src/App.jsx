@@ -13,10 +13,14 @@ const MIN_KEYWORD_RESUMES = 3
 
 const IDLE = { state: 'idle' }
 
-/** Apply a state change and let the rows slide to their new places. */
+/**
+ * Apply a state change and let the rows slide to their new places. Not while a resume is open: the
+ * moving rows would be drawn in front of it.
+ */
 function moveRows(change) {
   const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  if (still || !document.startViewTransition) flushSync(change)
+  const covered = document.querySelector('dialog[open]') !== null
+  if (still || covered || !document.startViewTransition) flushSync(change)
   else document.startViewTransition(() => flushSync(change))
 }
 
@@ -158,12 +162,12 @@ export default function App() {
       setUndo(null)
     })
 
-  const loadSamples = () =>
+  const loadSamples = (count) =>
     replaceFiles(() => {
       if (jobDescription.trim() === '') setJobDescription(sampleJobDescription)
       setJobMissing(false)
       setUndo(null)
-      setFiles(createSampleFiles())
+      setFiles(createSampleFiles(count))
     })
 
   const usable = files.filter((file) => fileProblem(file) === null)
@@ -216,17 +220,16 @@ export default function App() {
         <div className="bar">
           <h1>Contextual Matching</h1>
           <p className="quiet">Rank resumes against a job description, by keywords and by meaning</p>
-          {!modelAvailable && (
-            <p className="model-status">
-              <Mark kind="keyword" />
-              <span>
-                Keywords only: the fine-tuned model is not installed. See models/README.md.
-              </span>
-            </p>
-          )}
           <ThemeControl />
         </div>
       </header>
+
+      {!modelAvailable && (
+        <p className="model-status">
+          <Mark kind="keyword" />
+          <span>Keywords only: the fine-tuned model is not installed. See models/README.md.</span>
+        </p>
+      )}
 
       <div className="columns">
         <div className="job">

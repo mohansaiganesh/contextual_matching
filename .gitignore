@@ -5,6 +5,9 @@
 !/models/README.md
 /results/
 
+# Made-up job description and resumes for trying things out
+/references/
+
 # Secrets
 .env
 .env.*

@@ -9,10 +9,10 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.staticfiles import StaticFiles
 
 from .config import WEB_DIST_DIR
-from .documents import DocumentError, extract_text
+from .documents import DocumentError, extract_text, read_text
 from .service import RankingService
 
-MAX_FILES = 30
+MAX_FILES = 50
 MAX_FILE_BYTES = 5 * 1024 * 1024
 MAX_DESCRIPTION_CHARS = 20_000
 
@@ -57,6 +57,18 @@ def create_app(service: RankingService | None = None) -> FastAPI:
         except ValueError as error:
             raise HTTPException(422, str(error)) from error
         return {**asdict(ranking), "skipped": skipped}
+
+    @app.post("/api/text")
+    def text(file: Annotated[UploadFile, File()]) -> dict:
+        """The text of one resume, for files that the browser cannot show itself."""
+        name = file.filename or "resume"
+        content = file.file.read(MAX_FILE_BYTES + 1)
+        if len(content) > MAX_FILE_BYTES:
+            raise HTTPException(413, f"{name}: larger than {MAX_FILE_BYTES // 1024**2} MB.")
+        try:
+            return {"text": read_text(name, content)}
+        except DocumentError as error:
+            raise HTTPException(422, str(error)) from error
 
     if WEB_DIST_DIR.is_dir():
         app.mount("/", StaticFiles(directory=WEB_DIST_DIR, html=True), name="web")

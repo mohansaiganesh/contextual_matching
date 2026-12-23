@@ -1,7 +1,10 @@
 // The same limits as the API (src/contextual_matching/api.py), checked before anything is uploaded.
-export const MAX_FILES = 30
+export const MAX_FILES = 50
 export const MAX_FILE_MB = 5
 export const ACCEPTED = '.txt,.pdf,.docx'
+
+export const isText = (file) => file.name.toLowerCase().endsWith('.txt')
+export const isPdf = (file) => file.name.toLowerCase().endsWith('.pdf')
 
 /** Why a file cannot be ranked, or null. */
 export function fileProblem(file) {

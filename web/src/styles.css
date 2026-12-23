@@ -1,6 +1,7 @@
 /* The design rules are in DESIGN.md. Update the token tables there when a token changes here.
 
    Paper on a desk: neutral surfaces, and warm sheets of paper on the stage as the only bright thing.
+   Glass is the interface in front of the paper, used only where something passes behind it.
    Amber squares stand for keywords and blue circles for meaning everywhere on the page, so no
    other element uses these two colors. */
 :root {
@@ -36,7 +37,15 @@
   --muted-ink: #5e554a;
   --paper-edge: rgb(31 27 22 / 0.22);
   --shadow: light-dark(rgb(23 23 23 / 0.24), rgb(0 0 0 / 0.7));
+  --backdrop: light-dark(rgb(23 23 23 / 0.4), rgb(0 0 0 / 0.65));
   --float-shadow: 0 8px 24px light-dark(rgb(0 0 0 / 0.12), rgb(0 0 0 / 0.5));
+
+  --glass: light-dark(rgb(255 255 255 / 0.5), rgb(38 38 41 / 0.55));
+  --glass-dense: light-dark(rgb(255 255 255 / 0.82), rgb(25 25 27 / 0.86));
+  --glass-raised: light-dark(rgb(23 23 23 / 0.07), rgb(237 237 237 / 0.09));
+  --glass-pressed: light-dark(rgb(23 23 23 / 0.13), rgb(237 237 237 / 0.15));
+  --glass-edge: inset 0 1px light-dark(rgb(255 255 255 / 0.9), rgb(255 255 255 / 0.08));
+  --glass-blur: blur(20px);
 
   --space-1: 0.25rem;
   --space-2: 0.5rem;
@@ -55,7 +64,11 @@
 
   --radius: 0.5rem;
   --panel-radius: 1rem;
+  --pane-radius: calc(var(--radius) + var(--space-4));
   --target: 2.75rem;
+  --bar: 4.5rem;
+  --job-pane: 21rem;
+  --list-pane: 29rem;
 
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --move-time: 500ms;
@@ -75,6 +88,22 @@
 
 :root[data-theme='dark'] {
   color-scheme: dark;
+}
+
+/* Glass turns solid when it is not wanted or not possible. */
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass: var(--surface);
+    --glass-dense: var(--surface);
+    --glass-blur: none;
+  }
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+  :root {
+    --glass: var(--surface);
+    --glass-dense: var(--surface);
+  }
 }
 
 * {
@@ -125,6 +154,7 @@ ol {
 /* Layout */
 
 .bar,
+.model-status,
 .columns {
   max-width: 104rem;
   margin-inline: auto;
@@ -162,6 +192,7 @@ ol {
   display: flex;
   align-items: baseline;
   gap: var(--space-2);
+  padding-block: var(--space-2);
   font-size: var(--small);
 }
 
@@ -207,6 +238,7 @@ main,
   }
 
   .bar,
+  .model-status,
   .columns {
     padding-inline: var(--space-8);
   }
@@ -217,6 +249,26 @@ main,
 }
 
 @media (min-width: 60rem) {
+  html {
+    /* Keeps the keyboard focus out from under the top bar. */
+    scroll-padding-top: calc(var(--bar) + var(--space-2));
+  }
+
+  /* Rows that slide to a new place stay behind the bar because it has its own transition name. */
+  header {
+    --raised: var(--glass-raised);
+    --pressed: var(--glass-pressed);
+
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    height: var(--bar);
+    background: var(--glass-dense);
+    backdrop-filter: var(--glass-blur);
+    border-bottom: 1px solid var(--hairline);
+    view-transition-name: top-bar;
+  }
+
   .columns {
     grid-template-columns: minmax(0, 5fr) minmax(0, 8fr);
     align-items: start;
@@ -225,21 +277,47 @@ main,
   /* Short enough to be fully visible below the top bar as well as when it sticks. */
   .job {
     position: sticky;
-    top: var(--space-6);
+    top: calc(var(--bar) + var(--space-2));
     height: calc(100dvh - 7rem);
     min-height: 22rem;
   }
 }
 
-/* The stage stands between the job description and the list. */
+/* The stage fills the whole width, and the job description and the list float in front of it.
+   No ancestor of the undo message may have a backdrop filter: it would be fixed to that instead. */
 @media (min-width: 86rem) {
   .columns {
-    grid-template-columns: 19rem minmax(0, 1fr);
+    grid-template-columns: var(--job-pane) minmax(0, 1fr);
+  }
+
+  .job {
+    top: calc(var(--bar) + var(--space-6));
+    height: calc(100dvh - 9rem);
+  }
+
+  .job,
+  .list-top {
+    margin-top: var(--space-4);
+  }
+
+  .job,
+  .list-top,
+  .list-body {
+    --raised: var(--glass-raised);
+    --pressed: var(--glass-pressed);
+
+    z-index: 1;
+    padding: var(--space-4);
+    background: var(--glass);
+    backdrop-filter: var(--glass-blur);
+    border: 1px solid var(--hairline);
+    border-radius: var(--pane-radius);
+    box-shadow: var(--glass-edge), var(--float-shadow);
   }
 
   main {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 27rem;
+    grid-template-columns: minmax(0, 1fr) var(--list-pane);
     grid-template-rows: auto 1fr;
     grid-template-areas:
       'stage top'
@@ -255,19 +333,29 @@ main,
 
   .list-top {
     grid-area: top;
+    /* The list of a number field opens over the pane below. */
+    z-index: 2;
+    margin-bottom: var(--space-4);
   }
 
   .list-body {
     grid-area: body;
+    align-self: start;
   }
 
   .stage {
+    /* The panes, the gap next to them and the edge around them. */
+    --under-left: calc(var(--job-pane) + var(--space-8) + var(--space-4));
+    --under-right: calc(var(--list-pane) + var(--space-8) + var(--space-4));
+    --floor-width: 1.25;
+
     grid-area: stage;
     position: sticky;
-    top: var(--space-6);
+    top: calc(var(--bar) + var(--space-2));
     height: calc(100dvh - 7rem);
     min-height: 26rem;
-    margin: 0;
+    margin: 0 calc(var(--under-right) * -1) 0 calc(var(--under-left) * -1);
+    border-radius: calc(var(--pane-radius) + var(--space-4));
   }
 }
 
@@ -282,13 +370,19 @@ main,
 }
 
 .stage * {
-  --sheet: min(42cqw, 44cqh);
+  /* The part of the stage that no pane covers. */
+  --clear: calc(100cqw - var(--under-left, 0rem) - var(--under-right, 0rem));
+  --middle: calc(var(--under-left, 0rem) + var(--clear) / 2);
+  --sheet: min(var(--clear) * 0.42, 44cqh);
   --horizon: -10cqh;
   --front: calc(100cqh - 3rem);
   --reach: calc(var(--front) - var(--horizon));
   --distance: calc(var(--sheet) * 4);
-  /* From the side of the stage to the side of the floor. */
-  --edge: max(0px, 50cqw - 95cqw * var(--size, 1));
+  /* From the middle to the side of the floor at the front. */
+  --floor-half: calc(var(--clear) * var(--floor-width, 0.95));
+  /* From the sides of the stage to the sides of the floor. */
+  --edge-left: max(0px, var(--middle) - var(--floor-half) * var(--size, 1));
+  --edge-right: max(0px, 100cqw - var(--middle) - var(--floor-half) * var(--size, 1));
 }
 
 /* Runs from the zero line (size 0.4) to below the bottom of the stage. */
@@ -296,14 +390,19 @@ main,
   position: absolute;
   inset: calc(var(--horizon) + var(--reach) * 0.4) 0 0;
   background: linear-gradient(var(--floor-far), var(--floor-near));
-  clip-path: polygon(12cqw 0, 88cqw 0, 145cqw 100%, -45cqw 100%);
+  clip-path: polygon(
+    calc(var(--middle) - var(--floor-half) * 0.4) 0,
+    calc(var(--middle) + var(--floor-half) * 0.4) 0,
+    calc(var(--middle) + var(--floor-half)) 100%,
+    calc(var(--middle) - var(--floor-half)) 100%
+  );
 }
 
 .rule-line {
   position: absolute;
   top: calc(var(--horizon) + var(--reach) * var(--size));
-  left: var(--edge);
-  right: var(--edge);
+  left: var(--edge-left);
+  right: var(--edge-right);
   height: 1px;
   background: var(--rule);
 }
@@ -311,7 +410,7 @@ main,
 /* The numbers share one column, which the sheets leave free. */
 .rule-line span {
   position: absolute;
-  left: calc(var(--space-3) - var(--edge));
+  left: calc(var(--under-left, 0rem) + var(--space-3) - var(--edge-left));
   bottom: 1px;
   font-size: var(--caption);
   line-height: 1rem;
@@ -322,7 +421,7 @@ main,
 .stage-caption {
   position: absolute;
   bottom: var(--space-3);
-  left: var(--space-3);
+  left: calc(var(--under-left, 0rem) + var(--space-3));
   font-size: var(--small);
   color: var(--rule-text);
 }
@@ -331,15 +430,15 @@ main,
   position: absolute;
   inset: 0;
   perspective: var(--distance);
-  perspective-origin: 50% var(--horizon);
+  perspective-origin: var(--middle) var(--horizon);
   transform-style: preserve-3d;
   /* The scene itself is in front of all sheets and would catch the pointer. */
   pointer-events: none;
 }
 
 .sheet {
-  --left: calc(max(var(--edge), 2.5rem) + var(--space-3));
-  --right: calc(var(--edge) + var(--space-4));
+  --left: calc(max(var(--edge-left), var(--under-left, 0rem) + 2.5rem) + var(--space-3));
+  --right: calc(max(var(--edge-right), var(--under-right, 0rem)) + var(--space-4));
   --width: calc(var(--sheet) * var(--size));
   --center: calc(
     var(--left) + var(--width) / 2 + (100cqw - var(--left) - var(--right) - var(--width)) *
@@ -348,17 +447,18 @@ main,
 
   position: absolute;
   top: calc(var(--front) - var(--sheet) * 1.414);
-  left: calc(50cqw - var(--sheet) / 2);
+  left: calc(var(--middle) - var(--sheet) / 2);
   width: var(--sheet);
   height: calc(var(--sheet) * 1.414);
   transform: translate3d(
-      calc((var(--center) - 50cqw) / var(--size)),
+      calc((var(--center) - var(--middle)) / var(--size)),
       0,
       calc(var(--distance) - var(--distance) / var(--size))
     )
     rotateY(12deg);
   transform-style: preserve-3d;
   pointer-events: auto;
+  cursor: pointer;
   transition: transform var(--move);
 }
 
@@ -429,6 +529,7 @@ main,
 }
 
 .paper.blank {
+  cursor: default;
   display: grid;
   place-items: center;
   padding: 0;
@@ -450,19 +551,23 @@ main,
 
 /* Job description */
 
-textarea {
-  flex: 1;
+textarea,
+.number-field input {
   width: 100%;
-  min-height: 14rem;
-  margin-top: var(--space-2);
-  padding: var(--space-4);
   font: inherit;
   color: inherit;
   background: var(--surface);
   border: 1px solid var(--control-border);
   border-radius: var(--radius);
-  resize: none;
   transition: border-color var(--fast);
+}
+
+textarea {
+  flex: 1;
+  min-height: 14rem;
+  margin-top: var(--space-2);
+  padding: var(--space-4);
+  resize: none;
 }
 
 textarea::placeholder {
@@ -470,7 +575,8 @@ textarea::placeholder {
   opacity: 1;
 }
 
-textarea:hover {
+textarea:hover,
+.number-field input:hover {
   border-color: var(--text);
 }
 
@@ -545,7 +651,8 @@ button:active {
 }
 
 .secondary:hover,
-.remove:hover {
+.remove:hover,
+.close:hover {
   background: var(--pressed);
 }
 
@@ -553,6 +660,74 @@ button:active {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+}
+
+/* A number to type or to pick from a list. */
+
+.number-field {
+  position: relative;
+  width: 6rem;
+}
+
+.number-field input {
+  height: var(--target);
+  padding: 0 var(--target) 0 var(--space-4);
+  font-variant-numeric: tabular-nums;
+}
+
+.number-field button {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: var(--target);
+  color: var(--muted-text);
+}
+
+.number-field button:hover {
+  color: var(--text);
+}
+
+/* Solid: glass inside a glass pane would not blur what is behind that pane. */
+.number-field ul {
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  left: 0;
+  z-index: 1;
+  width: 100%;
+  padding: var(--space-1);
+  list-style: none;
+  background: var(--surface);
+  border: 1px solid var(--control-border);
+  border-radius: calc(var(--radius) + var(--space-1));
+  box-shadow: var(--float-shadow);
+}
+
+.number-field li {
+  display: flex;
+  align-items: center;
+  min-height: var(--target);
+  padding-inline: var(--space-3);
+  font-variant-numeric: tabular-nums;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.number-field li[aria-selected='true'] {
+  font-weight: var(--medium);
+}
+
+.number-field li.active {
+  background: var(--raised);
+}
+
+/* On its own line below the field and the button, so neither moves when it appears. */
+.number-message {
+  flex-basis: 100%;
+  order: 1;
+  color: var(--muted-text);
+}
+
+.number-message:empty {
+  display: none;
 }
 
 /* Messages */
@@ -576,19 +751,24 @@ html:has(.undo) {
 
 /* Fixed, so nothing moves when a row is removed and it is in view anywhere in a long list. */
 .undo {
+  --raised: var(--glass-raised);
+  --pressed: var(--glass-pressed);
+
   position: fixed;
   bottom: var(--space-6);
   left: 50%;
-  z-index: 1;
+  z-index: 4;
   flex-wrap: nowrap;
   width: max-content;
   max-width: calc(100vw - 2rem);
   padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
-  background: var(--surface);
+  background: var(--glass-dense);
+  backdrop-filter: var(--glass-blur);
   border: 1px solid var(--hairline);
   border-radius: var(--panel-radius);
-  box-shadow: var(--float-shadow);
+  box-shadow: var(--glass-edge), var(--float-shadow);
   transform: translateX(-50%);
+  view-transition-name: undo;
 }
 
 .undo p {
@@ -642,6 +822,10 @@ h2 + .quiet {
 
 .list-top > .actions {
   margin-top: var(--space-6);
+}
+
+.list-top > .samples {
+  margin-top: var(--space-4);
 }
 
 dl {
@@ -751,6 +935,7 @@ dd {
 }
 
 .resumes li {
+  position: relative;
   min-height: calc(var(--target) + var(--space-6));
   padding-block: var(--space-3);
   margin-inline: calc(var(--space-2) * -1);
@@ -763,8 +948,41 @@ dd {
   background: var(--raised);
 }
 
+.resumes li:has(.open:active) {
+  background: var(--pressed);
+}
+
+/* The file name opens the resume, and so does the rest of the row, which this button covers. */
+.open {
+  display: inline;
+  min-height: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+  border: 0;
+}
+
+/* Above the score line, and below the remove button that comes later in the row. */
+.open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+/* A transform would shrink the covered area to the name while the button is pressed. */
+.open:active {
+  transform: none;
+}
+
 .resumes li:last-child {
   border-bottom: 1px solid var(--hairline);
+}
+
+/* The edge of the pane already closes the list at the top. */
+@media (min-width: 86rem) {
+  .list-body > ol:first-child > li:first-child {
+    border-top: 0;
+  }
 }
 
 .scored li,
@@ -842,13 +1060,20 @@ dd {
   text-align: right;
 }
 
-.remove {
-  grid-area: remove;
+.remove,
+.close {
   width: var(--target);
   color: var(--muted-text);
 }
 
-.remove:hover {
+.remove {
+  grid-area: remove;
+  position: relative;
+  z-index: 1;
+}
+
+.remove:hover,
+.close:hover {
   color: var(--text);
 }
 
@@ -927,7 +1152,95 @@ dd {
   }
 }
 
+/* One resume in full */
+
+html:has(.view[open]) {
+  overflow: hidden;
+}
+
+/* The whole dialog scrolls, so the arrow keys work while the focus is on its close button. */
+.view[open] {
+  display: flex;
+  flex-direction: column;
+  width: calc(100vw - 2 * var(--space-4));
+  max-width: 42rem;
+  min-height: min(24rem, 100dvh - 2 * var(--space-4));
+  max-height: calc(100dvh - 2 * var(--space-4));
+  margin: auto;
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--panel-radius);
+  box-shadow: var(--float-shadow);
+  animation: appear var(--fast);
+}
+
+.view::backdrop {
+  background: var(--backdrop);
+}
+
+.view.pages {
+  max-width: 64rem;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.view iframe {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+}
+
+.view-head {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-6);
+  background: var(--surface);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.view-head h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.view-head .close {
+  flex: none;
+}
+
+.view-message {
+  padding: var(--space-6);
+}
+
+.view-paper {
+  flex: 1 0 auto;
+  padding: var(--space-6);
+  font-family: 'Newsreader Variable', Georgia, serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+
+.view-paper p {
+  max-width: 65ch;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* Motion */
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
 
 @keyframes turn {
   to {

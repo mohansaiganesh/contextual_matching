@@ -1,7 +1,11 @@
 import { useRef, useState } from 'react'
+import Cross from './Cross.jsx'
 import FileName from './FileName.jsx'
 import { ACCEPTED, fileProblem, formatSize, MAX_FILE_MB, MAX_FILES } from './files.js'
+import NumberField from './NumberField.jsx'
 import { buildRows, generalNotices, ORDERS } from './ranking.js'
+import ResumeView from './ResumeView.jsx'
+import { MAX_SAMPLES, SAMPLE_COUNTS } from './samples.js'
 import ScoreScale, { Mark } from './ScoreScale.jsx'
 import Stage, { EmptyStage } from './Stage.jsx'
 
@@ -42,7 +46,7 @@ function Value({ kind, label, value }) {
   )
 }
 
-function Row({ row, order, ranked, loading, active, transitionName, onActive, onRemove }) {
+function Row({ row, order, ranked, loading, active, transitionName, onActive, onOpen, onRemove }) {
   const { file, result, position, skipped } = row
   const problem = skipped ?? fileProblem(file)
   const waiting = loading && !problem
@@ -58,7 +62,18 @@ function Row({ row, order, ranked, loading, active, transitionName, onActive, on
       <span className="position">{waiting ? <span className="placeholder" /> : position}</span>
       <div className="resume">
         <h3>
-          <FileName name={file.name} />
+          {fileProblem(file) ? (
+            <FileName name={file.name} />
+          ) : (
+            <button
+              type="button"
+              className="open"
+              aria-haspopup="dialog"
+              onClick={() => onOpen(file)}
+            >
+              <FileName name={file.name} />
+            </button>
+          )}
         </h3>
         <p className="details">
           {result && (
@@ -101,14 +116,7 @@ function Row({ row, order, ranked, loading, active, transitionName, onActive, on
         title="Remove"
         onClick={() => onRemove(file.name)}
       >
-        <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
-          <path
-            d="M1.5 1.5l9 9M10.5 1.5l-9 9"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-          />
-        </svg>
+        <Cross />
       </button>
     </li>
   )
@@ -131,6 +139,7 @@ function OrderControl({ order, onOrder }) {
 }
 
 export function EmptyList({ headingRef, error, onAdd, onSamples }) {
+  const [sampleCount, setSampleCount] = useState(SAMPLE_COUNTS[0])
   return (
     <>
       <div className="list-top">
@@ -145,10 +154,22 @@ export function EmptyList({ headingRef, error, onAdd, onSamples }) {
           <FileButton className="primary" onAdd={onAdd}>
             Choose files
           </FileButton>
-          <button type="button" className="secondary" onClick={onSamples}>
-            Try it with five made-up resumes
-          </button>
         </div>
+        {SAMPLE_COUNTS.length > 0 && (
+          <div className="actions samples">
+            <NumberField
+              label="Number of made-up resumes"
+              value={sampleCount}
+              options={SAMPLE_COUNTS}
+              max={MAX_SAMPLES}
+              onChange={setSampleCount}
+              onEnter={onSamples}
+            />
+            <button type="button" className="secondary" onClick={() => onSamples(sampleCount)}>
+              Try it with made-up resumes
+            </button>
+          </div>
+        )}
       </div>
       <EmptyStage />
       <dl className="list-body">
@@ -192,6 +213,8 @@ export default function ResumeList({
 }) {
   // The file whose row or sheet is pointed at, to show which two belong together.
   const [active, setActive] = useState(null)
+  // The file that is open in full.
+  const [viewed, setViewed] = useState(null)
   const rows = buildRows(files, ranking, order)
   const onStage = rows.filter((row) => (ranking ? row.result : fileProblem(row.file) === null))
   const notices = ranking ? generalNotices(files, ranking) : []
@@ -243,6 +266,7 @@ export default function ResumeList({
         ranked={ranking !== null}
         active={active}
         onActive={setActive}
+        onOpen={setViewed}
       />
 
       <div className="list-body">
@@ -273,6 +297,7 @@ export default function ResumeList({
               active={active === row.file.name}
               transitionName={`resume-${files.indexOf(row.file)}`}
               onActive={setActive}
+              onOpen={setViewed}
               onRemove={(name) => {
                 setActive(null)
                 onRemove(name)
@@ -291,6 +316,8 @@ export default function ResumeList({
           </div>
         )}
       </div>
+
+      {viewed && <ResumeView file={viewed} onClose={() => setViewed(null)} />}
     </>
   )
 }

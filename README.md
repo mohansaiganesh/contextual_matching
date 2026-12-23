@@ -94,8 +94,8 @@ Datasets and the fine-tuned model are not in git. See [data/README.md](data/READ
 Run commands from the repository root.
 
 ```bash
-# Rank resumes (.txt, .pdf, .docx) with the made-up examples
-cmatch rank examples/job_description.txt examples/resumes
+# Rank a folder of resumes (.txt, .pdf, .docx) against a job description
+cmatch rank path/to/job_description.txt path/to/resumes
 
 # Run the benchmark; choose methods with --methods
 cmatch evaluate
@@ -121,7 +121,11 @@ cmatch serve                      # http://127.0.0.1:8000
 ```
 
 While working on the page, run `cmatch serve` and `npm run dev` side by side instead. Uploaded
-resumes are processed in memory and are not saved.
+resumes are processed in memory and are not saved. Click a resume, on its sheet or in the list, to
+read it in full.
+
+The page offers made-up resumes to try only if it was built with a local `references/` folder, which
+is not in git: `job_description.txt`, and at least five `.txt` files in `resumes/` or `resumes_50/`.
 
 The page follows the system theme, or the light or dark theme chosen at the top right. The design
 rules are in [DESIGN.md](DESIGN.md).
@@ -130,7 +134,7 @@ rules are in [DESIGN.md](DESIGN.md).
 
 ```
 configs/                    training settings
-examples/                   made-up job description and resumes
+references/                 made-up job description and resumes (not in git)
 src/contextual_matching/
   data/                     corpus reader, dataset builders, PyTorch dataset
   models/                   dual encoder and contrastive loss
