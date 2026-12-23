@@ -1,330 +1,929 @@
+/* Paper on a desk: neutral surfaces, and warm sheets of paper on the stage as the only bright thing.
+   Amber squares stand for keywords and blue circles for meaning everywhere on the page, so no
+   other element uses these two colors. */
 :root {
   color-scheme: light dark;
-  --bg: light-dark(#f4f6f5, #131817);
-  --surface: light-dark(#ffffff, #1b2221);
-  --text: light-dark(#17211f, #e6ecea);
-  --muted: light-dark(#566461, #9caaa7);
-  --line: light-dark(#d5dcda, #33403d);
-  --accent: light-dark(#0b6b5d, #5cc4b1);
-  --on-accent: light-dark(#ffffff, #0c1f1b);
-  --error: light-dark(#a4281b, #ff9d90);
-  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  /* The undo message can make the page scroll; the layout stays in place when it does. */
+  scrollbar-gutter: stable;
+
+  --background: light-dark(#fafafa, #141415);
+  --surface: light-dark(#ffffff, #19191b);
+  --raised: light-dark(#f0f0f1, #232325);
+  --pressed: light-dark(#e4e4e6, #2e2e31);
+  --text: light-dark(#171717, #ededed);
+  --muted-text: light-dark(#5c5c60, #a1a1a6);
+  --hairline: light-dark(rgb(23 23 23 / 0.1), rgb(237 237 237 / 0.1));
+  --control-border: light-dark(#86868b, #707076);
+  --placeholder: light-dark(#e2e2e4, #2e2e31);
+  --primary: light-dark(#171717, #ededed);
+  --primary-hover: light-dark(#38383b, #ffffff);
+  --primary-pressed: light-dark(#4a4a4e, #d2d2d5);
+  --on-primary: light-dark(#ffffff, #171717);
+  --focus: var(--text);
+  --error: light-dark(#c62828, #f2a09b);
+  --keyword: light-dark(#c2680a, #f59e0b);
+  --meaning: light-dark(#2563eb, #60a5fa);
+
+  --room: light-dark(#e9e9ea, #0f0f10);
+  --floor-far: light-dark(#dfdfe0, #18181a);
+  --floor-near: light-dark(#f3f3f3, #242426);
+  --rule: light-dark(#a9a9ad, #4b4b50);
+  --rule-text: light-dark(#58585c, #a1a1a6);
+  --paper: light-dark(#fffefa, #efe9de);
+  --ink: #1f1b16;
+  --muted-ink: #5e554a;
+  --paper-edge: rgb(31 27 22 / 0.22);
+  --shadow: light-dark(rgb(23 23 23 / 0.24), rgb(0 0 0 / 0.7));
+  --float-shadow: 0 8px 24px light-dark(rgb(0 0 0 / 0.12), rgb(0 0 0 / 0.5));
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+
+  --caption: 0.75rem;
+  --small: 0.875rem;
+  --body: 1rem;
+  --figure: 1.25rem;
+  --title: 1.5rem;
+  --medium: 500;
+  --strong: 600;
+
+  --radius: 0.5rem;
+  --panel-radius: 1rem;
+  --target: 2.75rem;
+
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --move-time: 500ms;
+  --fast: 150ms var(--ease);
+  --move: var(--move-time) var(--ease);
+
+  font-family: 'Instrument Sans Variable', 'Segoe UI', system-ui, sans-serif;
   line-height: 1.5;
-  background: var(--bg);
+  background: var(--background);
   color: var(--text);
 }
 
 * {
   box-sizing: border-box;
-}
-
-body,
-h1,
-h2,
-h3,
-p,
-ul,
-ol,
-fieldset {
   margin: 0;
   padding: 0;
 }
 
-ul,
+h1,
+.job label {
+  font-size: var(--body);
+  font-weight: var(--strong);
+}
+
+h2 {
+  font-size: var(--title);
+  font-weight: var(--medium);
+  line-height: 1.25;
+}
+
+h3 {
+  font-size: var(--body);
+  font-weight: var(--medium);
+  overflow-wrap: anywhere;
+}
+
+h2:focus {
+  outline: none;
+}
+
 ol {
   list-style: none;
 }
 
-h1 {
-  font-size: 1.5rem;
-  line-height: 1.25;
+.quiet {
+  color: var(--muted-text);
 }
 
-h2,
-legend {
-  font-size: 1rem;
-  font-weight: 600;
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
-h3 {
-  font-size: 1rem;
-  font-weight: 600;
-  overflow-wrap: anywhere;
+/* Layout */
+
+.bar,
+.columns {
+  max-width: 104rem;
+  margin-inline: auto;
+  padding-inline: var(--space-4);
 }
 
-.page {
-  max-width: 72rem;
-  margin: 0 auto;
-  padding: 2rem 1.25rem 3rem;
-}
-
-header {
+.bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  margin-bottom: 1.75rem;
+  gap: var(--space-1) var(--space-4);
+  padding-block: var(--space-2);
 }
 
-header p,
-.hint {
-  color: var(--muted);
-}
-
-.hint {
-  font-size: 0.875rem;
-}
-
-main {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 2.5rem;
-  align-items: start;
-}
-
-form,
-section {
-  display: grid;
-  gap: 1.5rem;
-}
-
-section {
-  gap: 1rem;
-}
-
-.field-head {
+.model-status {
   display: flex;
   align-items: baseline;
-  justify-content: space-between;
-  gap: 1rem;
+  gap: var(--space-2);
+  font-size: var(--small);
 }
 
-.field {
+.model-status .mark {
+  align-self: center;
+}
+
+.columns {
   display: grid;
-  gap: 0.5rem;
+  gap: var(--space-8);
+  padding-block: var(--space-2) var(--space-8);
 }
 
-textarea {
-  width: 100%;
-  padding: 0.75rem;
-  font: inherit;
-  color: inherit;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  resize: vertical;
-}
-
-textarea::placeholder {
-  color: var(--muted);
-}
-
-.dropzone {
+.job {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.875rem;
-  border: 1px dashed var(--muted);
-  border-radius: 6px;
+  flex-direction: column;
 }
 
-.dragging {
-  border-color: var(--accent);
-  background: var(--surface);
-}
-
-.files li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 0.25rem 0;
-  border-bottom: 1px solid var(--line);
-}
-
-.file-name {
-  overflow-wrap: anywhere;
-}
-
-fieldset {
-  border: 0;
+main,
+.list-top,
+.list-body {
   min-width: 0;
 }
 
-.methods {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
-  gap: 0.75rem;
-  margin: 0.5rem 0;
+.list-top,
+.stage {
+  margin-bottom: var(--space-6);
 }
 
-.methods label {
+.stage {
+  position: relative;
+  height: 20rem;
+}
+
+.list-body {
+  container-type: inline-size;
+}
+
+@media (min-width: 48rem) {
+  .bar,
+  .columns {
+    padding-inline: var(--space-8);
+  }
+
+  .stage {
+    height: 26rem;
+  }
+}
+
+@media (min-width: 60rem) {
+  .columns {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 8fr);
+    align-items: start;
+  }
+
+  /* Short enough to be fully visible below the top bar as well as when it sticks. */
+  .job {
+    position: sticky;
+    top: var(--space-6);
+    height: calc(100dvh - 7rem);
+    min-height: 22rem;
+  }
+}
+
+/* The stage stands between the job description and the list. */
+@media (min-width: 86rem) {
+  .columns {
+    grid-template-columns: 19rem minmax(0, 1fr);
+  }
+
+  main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 27rem;
+    grid-template-rows: auto 1fr;
+    grid-template-areas:
+      'stage top'
+      'stage body';
+    column-gap: var(--space-8);
+  }
+
+  /* The undo message takes no space, but its live region is always on the page. */
+  main > :first-child {
+    grid-area: top;
+    align-self: start;
+  }
+
+  .list-top {
+    grid-area: top;
+  }
+
+  .list-body {
+    grid-area: body;
+  }
+
+  .stage {
+    grid-area: stage;
+    position: sticky;
+    top: var(--space-6);
+    height: calc(100dvh - 7rem);
+    min-height: 26rem;
+    margin: 0;
+  }
+}
+
+/* Stage. Positions are worked out for a viewer above the front edge of the floor: something of
+   size 0.5 looks half as large as at the front, and the edges of the floor meet at the horizon. */
+
+.stage {
+  container-type: size;
+  overflow: hidden;
+  background: var(--room);
+  border-radius: var(--panel-radius);
+}
+
+.stage * {
+  --sheet: min(42cqw, 44cqh);
+  --horizon: -10cqh;
+  --front: calc(100cqh - 3rem);
+  --reach: calc(var(--front) - var(--horizon));
+  --distance: calc(var(--sheet) * 4);
+  /* From the side of the stage to the side of the floor. */
+  --edge: max(0px, 50cqw - 95cqw * var(--size, 1));
+}
+
+/* Runs from the zero line (size 0.4) to below the bottom of the stage. */
+.floor {
+  position: absolute;
+  inset: calc(var(--horizon) + var(--reach) * 0.4) 0 0;
+  background: linear-gradient(var(--floor-far), var(--floor-near));
+  clip-path: polygon(12cqw 0, 88cqw 0, 145cqw 100%, -45cqw 100%);
+}
+
+.rule-line {
+  position: absolute;
+  top: calc(var(--horizon) + var(--reach) * var(--size));
+  left: var(--edge);
+  right: var(--edge);
+  height: 1px;
+  background: var(--rule);
+}
+
+/* The numbers share one column, which the sheets leave free. */
+.rule-line span {
+  position: absolute;
+  left: calc(var(--space-3) - var(--edge));
+  bottom: 1px;
+  font-size: var(--caption);
+  line-height: 1rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--rule-text);
+}
+
+.stage-caption {
+  position: absolute;
+  bottom: var(--space-3);
+  left: var(--space-3);
+  font-size: var(--small);
+  color: var(--rule-text);
+}
+
+.scene {
+  position: absolute;
+  inset: 0;
+  perspective: var(--distance);
+  perspective-origin: 50% var(--horizon);
+  transform-style: preserve-3d;
+  /* The scene itself is in front of all sheets and would catch the pointer. */
+  pointer-events: none;
+}
+
+.sheet {
+  --left: calc(max(var(--edge), 2.5rem) + var(--space-3));
+  --right: calc(var(--edge) + var(--space-4));
+  --width: calc(var(--sheet) * var(--size));
+  --center: calc(
+    var(--left) + var(--width) / 2 + (100cqw - var(--left) - var(--right) - var(--width)) *
+      var(--across)
+  );
+
+  position: absolute;
+  top: calc(var(--front) - var(--sheet) * 1.414);
+  left: calc(50cqw - var(--sheet) / 2);
+  width: var(--sheet);
+  height: calc(var(--sheet) * 1.414);
+  transform: translate3d(
+      calc((var(--center) - 50cqw) / var(--size)),
+      0,
+      calc(var(--distance) - var(--distance) / var(--size))
+    )
+    rotateY(12deg);
+  transform-style: preserve-3d;
+  pointer-events: auto;
+  transition: transform var(--move);
+}
+
+.paper {
+  position: absolute;
+  inset: 0;
+  padding: 9% 9% 0;
+  overflow: hidden;
+  font-family: 'Newsreader Variable', Georgia, serif;
+  color: var(--ink);
+  background: var(--paper);
+  /* The edge of the paper, which keeps crowded sheets apart. */
+  border: 1px solid var(--paper-edge);
+  border-radius: 2px;
+  transition: transform var(--fast);
+}
+
+/* Far sheets fade into the room. */
+.paper::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--room);
+  opacity: calc((1 - var(--size)) * 0.55);
+  transition: opacity var(--move);
+}
+
+.sheet.active .paper {
+  transform: translateY(-8%);
+}
+
+.sheet.active .paper::after {
+  opacity: 0;
+}
+
+.paper-name {
   display: flex;
-  gap: 0.5rem;
-  align-items: baseline;
-  cursor: pointer;
+  gap: 0.5em;
+  font-size: calc(var(--sheet) * 0.068);
+  font-weight: var(--medium);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
 }
 
-.methods label:has(:disabled) {
-  opacity: 0.55;
-  cursor: not-allowed;
+.paper-position {
+  font-variant-numeric: tabular-nums;
 }
 
-.methods label > span {
+.paper-text {
+  margin-top: 1em;
+  font-size: calc(var(--sheet) * 0.047);
+  line-height: 1.45;
+  color: var(--muted-ink);
+  white-space: pre-line;
+}
+
+/* Lies on the floor in front of the sheet: the light comes from behind. */
+.sheet-shadow {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  width: 100%;
+  height: 32%;
+  background: linear-gradient(var(--shadow), transparent);
+  transform: rotateX(90deg) skewX(20deg);
+  pointer-events: none;
+  transform-origin: top;
+}
+
+.paper.blank {
   display: grid;
-}
-
-input[type='radio'] {
-  accent-color: var(--accent);
-}
-
-button {
-  font: inherit;
-  cursor: pointer;
-  border-radius: 6px;
-}
-
-.primary,
-.secondary {
-  min-height: 2.75rem;
-  padding: 0.5rem 1rem;
-  font-weight: 600;
-}
-
-.primary {
-  color: var(--on-accent);
-  background: var(--accent);
-  border: 1px solid var(--accent);
-}
-
-.primary:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.secondary {
-  color: inherit;
+  place-items: center;
+  padding: 0;
+  color: var(--muted-text);
   background: var(--surface);
-  border: 1px solid var(--line);
+  border: 2px dashed var(--control-border);
+  transition: background-color var(--fast);
 }
 
-.secondary:hover {
-  border-color: var(--accent);
-}
-
-.text-button {
-  padding: 0.375rem 0.25rem;
-  color: var(--accent);
-  background: none;
-  border: 0;
-}
-
-.text-button:hover {
-  text-decoration: underline;
-}
-
-:focus-visible {
-  outline: 2px solid var(--accent);
+.dragging .stage {
+  outline: 3px solid var(--focus);
   outline-offset: 2px;
 }
 
-.placeholder,
-.error {
-  padding: 1.25rem;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 6px;
+.dragging .paper.blank {
+  background: var(--raised);
+  border-color: var(--focus);
 }
 
-.placeholder {
-  color: var(--muted);
-}
+/* Job description */
 
-.error {
-  color: var(--error);
-  border-color: currentColor;
-}
-
-.notices {
-  display: grid;
-  gap: 0.25rem;
-  padding: 0.75rem 1rem;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-}
-
-.results {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-}
-
-.results li {
-  display: flex;
-  gap: 1rem;
-  padding: 0.875rem 1rem;
-}
-
-.results li + li {
-  border-top: 1px solid var(--line);
-}
-
-.rank {
-  min-width: 1.5rem;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.result-body {
+textarea {
   flex: 1;
-  min-width: 0;
+  width: 100%;
+  min-height: 14rem;
+  margin-top: var(--space-2);
+  padding: var(--space-4);
+  font: inherit;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius);
+  resize: none;
+  transition: border-color var(--fast);
 }
 
-.result-head {
-  display: flex;
-  justify-content: space-between;
-  gap: 1rem;
+textarea::placeholder {
+  color: var(--muted-text);
+  opacity: 1;
 }
 
-.total {
-  font-weight: 600;
+textarea:hover {
+  border-color: var(--text);
 }
 
-.number {
-  font-variant-numeric: tabular-nums;
+textarea[aria-invalid='true'] {
+  border-color: var(--error);
 }
 
-.score {
-  display: grid;
-  grid-template-columns: 5rem 1fr 2.5rem;
+.job > p {
+  margin-top: var(--space-2);
+}
+
+.field-error,
+.problem {
+  color: var(--error);
+}
+
+/* Controls */
+
+button {
+  display: inline-flex;
   align-items: center;
-  gap: 0.75rem;
-  font-size: 0.875rem;
-  color: var(--muted);
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--target);
+  font: inherit;
+  font-weight: var(--medium);
+  color: inherit;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    background-color var(--fast),
+    border-color var(--fast),
+    color var(--fast),
+    transform var(--fast);
 }
 
-.score .number {
+button:active {
+  transform: scale(0.98);
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.primary {
+  padding: var(--space-2) var(--space-6);
+  color: var(--on-primary);
+  background: var(--primary);
+}
+
+.primary:hover {
+  background: var(--primary-hover);
+}
+
+.primary:active {
+  background: var(--primary-pressed);
+}
+
+.primary[aria-disabled='true'] {
+  background: var(--primary);
+  cursor: progress;
+}
+
+.secondary {
+  padding: var(--space-2) var(--space-4);
+  background: var(--raised);
+  border-color: var(--hairline);
+}
+
+.secondary:hover,
+.remove:hover {
+  background: var(--pressed);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* Messages */
+
+/* Room below the page, so the message never covers the last row or the keyboard focus. */
+html:has(.undo) {
+  scroll-padding-bottom: 7rem;
+}
+
+.page:has(.undo) {
+  padding-bottom: 6rem;
+}
+
+.undo,
+.error-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+
+/* Fixed, so nothing moves when a row is removed and it is in view anywhere in a long list. */
+.undo {
+  position: fixed;
+  bottom: var(--space-6);
+  left: 50%;
+  z-index: 1;
+  flex-wrap: nowrap;
+  width: max-content;
+  max-width: calc(100vw - 2rem);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--panel-radius);
+  box-shadow: var(--float-shadow);
+  transform: translateX(-50%);
+}
+
+.undo p {
+  overflow-wrap: anywhere;
+}
+
+.error-box {
+  flex-basis: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--error);
+  border-radius: var(--radius);
+}
+
+.error-box p {
+  flex: 1 1 14rem;
+  color: var(--error);
+}
+
+.quiet + .error-box {
+  margin-top: var(--space-4);
+}
+
+.notice {
+  max-width: 65ch;
+  margin-bottom: var(--space-4);
+}
+
+/* Marks */
+
+.mark {
+  display: inline-block;
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+
+.mark.keyword {
+  background: var(--keyword);
+}
+
+.mark.meaning {
+  background: var(--meaning);
+  border-radius: 50%;
+}
+
+/* No resumes yet */
+
+h2 + .quiet {
+  margin-top: var(--space-1);
+}
+
+.list-top > .actions {
+  margin-top: var(--space-6);
+}
+
+dl {
+  display: grid;
+  align-content: start;
+  gap: var(--space-6);
+}
+
+dt {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: var(--medium);
+}
+
+dd {
+  max-width: 46ch;
+  color: var(--muted-text);
+}
+
+/* Resume list */
+
+.list-head,
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+
+.list-head {
+  justify-content: space-between;
+}
+
+.toolbar {
+  min-height: calc(var(--target) + 0.75rem);
+  margin-top: var(--space-4);
+}
+
+.toolbar > :empty {
+  display: none;
+}
+
+.spinner {
+  width: 1rem;
+  height: 1rem;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: turn 800ms linear infinite;
+}
+
+.orders {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+#order-label {
+  color: var(--muted-text);
+}
+
+.segments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border: 1px solid var(--hairline);
+  border-radius: calc(var(--radius) + var(--space-1));
+}
+
+.segments button {
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--small);
+}
+
+.segments button:hover {
+  border-color: var(--control-border);
+}
+
+.segments button:active {
+  border-color: var(--text);
+}
+
+.segments button[aria-pressed='true'] {
+  background: var(--raised);
+  border-color: var(--control-border);
+}
+
+.only {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Narrow: the scale goes below the name. Wide: everything is on one line. */
+
+.resumes li,
+.column-names {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--target);
+  grid-template-areas: 'resume remove';
+  align-items: center;
+  column-gap: var(--space-3);
+}
+
+.resumes li {
+  min-height: calc(var(--target) + var(--space-6));
+  padding-block: var(--space-3);
+  margin-inline: calc(var(--space-2) * -1);
+  padding-inline: var(--space-2);
+  border-top: 1px solid var(--hairline);
+  transition: background-color var(--fast);
+}
+
+.resumes li.active {
+  background: var(--raised);
+}
+
+.resumes li:last-child {
+  border-bottom: 1px solid var(--hairline);
+}
+
+.scored li,
+.column-names {
+  grid-template-columns: 1.5rem minmax(0, 1fr) auto var(--target);
+  grid-template-areas:
+    'position resume score remove'
+    '. scale scale .';
+}
+
+.column-names {
+  padding-bottom: var(--space-2);
+  font-size: var(--small);
+  color: var(--muted-text);
+}
+
+.name-resume {
+  grid-area: resume;
+}
+
+.name-scale {
+  grid-area: scale;
+  display: none;
+  justify-content: space-between;
+}
+
+.name-score {
+  grid-area: score;
   text-align: right;
 }
 
-.track {
-  height: 6px;
-  background: var(--line);
-  border-radius: 3px;
-  overflow: hidden;
+.position {
+  grid-area: position;
+  color: var(--muted-text);
+  font-variant-numeric: tabular-nums;
 }
 
-.track > span {
+.position:empty {
+  display: none;
+}
+
+.resume {
+  grid-area: resume;
+}
+
+.details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  font-size: var(--small);
+  font-variant-numeric: tabular-nums;
+}
+
+.value {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.details .mark {
+  width: 10px;
+  height: 10px;
+}
+
+.problem {
+  font-size: var(--small);
+}
+
+.score {
+  grid-area: score;
+  min-width: 2.75rem;
+  font-size: var(--figure);
+  font-weight: var(--medium);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.remove {
+  grid-area: remove;
+  width: var(--target);
+  color: var(--muted-text);
+}
+
+.remove:hover {
+  color: var(--text);
+}
+
+.scale {
+  grid-area: scale;
+  display: grid;
+  align-items: center;
+  height: 1.5rem;
+  padding-inline: 8px;
+}
+
+.scale-line {
+  position: relative;
+  height: 16px;
+  background: linear-gradient(var(--control-border), var(--control-border)) center / 100% 1px
+    no-repeat;
+}
+
+.scale-gap {
+  position: absolute;
+  top: 6px;
+  height: 4px;
+  background: var(--control-border);
+}
+
+.scale-mark {
+  position: absolute;
+  display: flex;
+  transform: translateX(-50%);
+}
+
+/* The square is larger, so it stays visible behind the circle when both scores are equal. */
+.scale .keyword {
+  width: 16px;
+  height: 16px;
+}
+
+.scale .meaning {
+  width: 10px;
+  height: 10px;
+  margin: 3px;
+  box-shadow: 0 0 0 1px var(--background);
+}
+
+.placeholder {
   display: block;
-  height: 100%;
-  background: var(--accent);
+  height: 0.75rem;
+  background: var(--placeholder);
+  border-radius: var(--radius);
+  animation: pulse 1.4s ease-in-out infinite alternate;
 }
 
-@media (max-width: 52rem) {
-  main {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 1.75rem;
+.footnote {
+  display: grid;
+  gap: var(--space-2);
+  max-width: 70ch;
+  padding-top: var(--space-4);
+  font-size: var(--small);
+  color: var(--muted-text);
+}
+
+@container (min-width: 32rem) {
+  dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .scored li,
+  .column-names {
+    grid-template-columns: 1.5rem minmax(0, 1fr) 32% 5rem var(--target);
+    grid-template-areas: 'position resume scale score remove';
+  }
+
+  .name-scale {
+    display: flex;
+    padding-inline: 4px;
+  }
+}
+
+/* Motion */
+
+@keyframes turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@keyframes pulse {
+  to {
+    opacity: 0.5;
+  }
+}
+
+/* Rows slide to their new places; the rest of the page changes at once. */
+::view-transition-group(*) {
+  animation-duration: var(--move-time);
+  animation-timing-function: var(--ease);
+}
+
+::view-transition-old(root) {
+  display: none;
+}
+
+::view-transition-new(root) {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::after {
+    transition: none !important;
+    animation: none !important;
   }
 }

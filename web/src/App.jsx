@@ -1,40 +1,97 @@
 import { useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { getHealth, rankResumes } from './api.js'
-import ResumePicker from './ResumePicker.jsx'
-import Results from './Results.jsx'
+import { fileProblem, MAX_FILES } from './files.js'
+import ResumeList, { EmptyList } from './ResumeList.jsx'
 import { createSampleFiles, sampleJobDescription } from './samples.js'
+import { Mark } from './ScoreScale.jsx'
 
-const METHODS = [
-  { id: 'hybrid', name: 'Combined', detail: 'Keywords and meaning', needsModel: true },
-  { id: 'dense', name: 'Meaning', detail: 'Fine-tuned DPR model', needsModel: true },
-  { id: 'bm25', name: 'Keywords', detail: 'BM25 word matching', needsModel: false },
-]
+const MAX_DESCRIPTION_CHARS = 20000
+// With fewer resumes, keyword matching cannot tell which words are distinctive.
+const MIN_KEYWORD_RESUMES = 3
+
+const IDLE = { state: 'idle' }
+
+/** Apply a state change and let the rows slide to their new places. */
+function moveRows(change) {
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  if (still || !document.startViewTransition) flushSync(change)
+  else document.startViewTransition(() => flushSync(change))
+}
+
+function hintFor({ status, usable }) {
+  if (status.state === 'loading') return 'The first run also loads the model.'
+  if (status.state === 'done') return ''
+  if (usable.length < MIN_KEYWORD_RESUMES) return 'Keyword matching needs at least three resumes.'
+  return ''
+}
+
+/** What stops these files from being ranked, or null. */
+function filesProblem(usable) {
+  if (usable.length === 0) return 'None of these files can be ranked. Add a TXT, PDF or DOCX resume.'
+  if (usable.length > MAX_FILES) {
+    return `Only ${MAX_FILES} resumes can be ranked at a time. Remove ${usable.length - MAX_FILES} to continue.`
+  }
+  return null
+}
+
+function ErrorMessage({ status, onRetry }) {
+  if (status.state !== 'error') return null
+  return (
+    <div className="error-box">
+      <p role="alert">{status.message}</p>
+      {status.source === 'health' && (
+        <button type="button" className="secondary" onClick={onRetry}>
+          Try again
+        </button>
+      )}
+    </div>
+  )
+}
 
 export default function App() {
   const [jobDescription, setJobDescription] = useState('')
+  const [jobMissing, setJobMissing] = useState(false)
   const [files, setFiles] = useState([])
-  const [method, setMethod] = useState('hybrid')
+  const [order, setOrder] = useState('score')
   const [modelAvailable, setModelAvailable] = useState(true)
-  const [status, setStatus] = useState({ state: 'idle' })
+  const [status, setStatus] = useState(IDLE)
+  // The files, ranking and order from before the last removal.
+  const [undo, setUndo] = useState(null)
+  const [dragging, setDragging] = useState(false)
   const pending = useRef(null)
+  const heading = useRef(null)
+  const jobField = useRef(null)
 
-  useEffect(() => {
+  const checkHealth = () =>
     getHealth()
       .then((health) => {
         setModelAvailable(health.model_available)
-        if (!health.model_available) setMethod('bm25')
+        setStatus((current) => (current.source === 'health' ? IDLE : current))
       })
-      .catch((error) => setStatus({ state: 'error', message: error.message }))
+      .catch((error) =>
+        // A ranking that is running or finished says more about the server than this check.
+        setStatus((current) =>
+          current.state === 'idle' || current.source === 'health'
+            ? { state: 'error', source: 'health', message: error.message }
+            : current,
+        ),
+      )
+
+  useEffect(() => {
+    checkHealth()
   }, [])
 
   // A ranking belongs to the inputs it was made from, so any change clears it.
   const reset = () => {
     pending.current?.abort()
-    setStatus({ state: 'idle' })
+    setStatus(IDLE)
   }
 
   const addFiles = (added) => {
+    if (added.length === 0) return
     reset()
+    setUndo(null)
     setFiles((current) => {
       const byName = new Map(current.map((file) => [file.name, file]))
       added.forEach((file) => byName.set(file.name, file))
@@ -42,133 +99,205 @@ export default function App() {
     })
   }
 
-  const loadSamples = () => {
+  // The whole page accepts files: a near miss would otherwise open the file and lose the input.
+  useEffect(() => {
+    const hasFiles = (event) => event.dataTransfer?.types.includes('Files')
+    const over = (event) => {
+      if (!hasFiles(event)) return
+      event.preventDefault()
+      setDragging(true)
+    }
+    const leave = (event) => {
+      if (event.relatedTarget === null) setDragging(false)
+    }
+    const drop = (event) => {
+      if (!hasFiles(event)) return
+      event.preventDefault()
+      setDragging(false)
+      addFiles([...event.dataTransfer.files])
+    }
+    window.addEventListener('dragover', over)
+    window.addEventListener('dragleave', leave)
+    window.addEventListener('drop', drop)
+    return () => {
+      window.removeEventListener('dragover', over)
+      window.removeEventListener('dragleave', leave)
+      window.removeEventListener('drop', drop)
+    }
+  }, [])
+
+  const changeJobDescription = (text) => {
     reset()
-    setJobDescription(sampleJobDescription)
-    setFiles(createSampleFiles())
+    setJobDescription(text)
+    if (text.trim() !== '') setJobMissing(false)
+    // Removed files can still come back, but their ranking was for the old description.
+    setUndo((current) => current && { ...current, status: IDLE })
   }
+
+  // The button that was pressed disappears, so keyboard focus moves to the list heading.
+  const replaceFiles = (change) => {
+    flushSync(() => {
+      reset()
+      change()
+    })
+    heading.current?.focus({ preventScroll: true })
+  }
+
+  const removeFiles = (next, message) =>
+    replaceFiles(() => {
+      setUndo({ message, files, order, status: status.state === 'done' ? status : IDLE })
+      setFiles(next)
+    })
+
+  const undoRemoval = () =>
+    replaceFiles(() => {
+      setFiles(undo.files)
+      setOrder(undo.order)
+      setStatus(undo.status)
+      setUndo(null)
+    })
+
+  const loadSamples = () =>
+    replaceFiles(() => {
+      if (jobDescription.trim() === '') setJobDescription(sampleJobDescription)
+      setJobMissing(false)
+      setUndo(null)
+      setFiles(createSampleFiles())
+    })
+
+  const usable = files.filter((file) => fileProblem(file) === null)
 
   const submit = async (event) => {
     event.preventDefault()
+    if (status.state === 'loading' || files.length === 0) return
+    if (jobDescription.trim() === '') {
+      setJobMissing(true)
+      jobField.current.focus()
+      return
+    }
+    const problem = filesProblem(usable)
+    if (problem) {
+      setStatus({ state: 'error', source: 'files', message: problem })
+      return
+    }
     const controller = new AbortController()
     pending.current = controller
+    setUndo(null)
     setStatus({ state: 'loading' })
     try {
       const ranking = await rankResumes({
         jobDescription,
-        method,
-        files,
+        // A combined ranking also holds the keyword and meaning scores, so one request is enough.
+        method: modelAvailable ? 'hybrid' : 'bm25',
+        files: usable,
         signal: controller.signal,
       })
-      setStatus({ state: 'done', ranking })
+      if (controller.signal.aborted) return
+      moveRows(() => {
+        if (controller.signal.aborted) return
+        setOrder('score')
+        setStatus({ state: 'done', ranking })
+      })
+      heading.current?.focus({ preventScroll: true })
     } catch (error) {
-      if (error.name !== 'AbortError') setStatus({ state: 'error', message: error.message })
+      if (!controller.signal.aborted) {
+        setStatus({ state: 'error', source: 'ranking', message: error.message })
+      }
     }
   }
 
-  const loading = status.state === 'loading'
-  const ready = jobDescription.trim() !== '' && files.length > 0
+  const errorMessage = <ErrorMessage status={status} onRetry={checkHealth} />
+  const atLimit = jobDescription.length >= MAX_DESCRIPTION_CHARS
 
   return (
-    <div className="page">
+    <form className={dragging ? 'page dragging' : 'page'} noValidate onSubmit={submit}>
       <header>
-        <div>
+        <div className="bar">
           <h1>Contextual Matching</h1>
-          <p>Rank resumes against a job description by keywords and by meaning.</p>
+          <p className="quiet">Rank resumes against a job description, by keywords and by meaning</p>
+          {!modelAvailable && (
+            <p className="model-status">
+              <Mark kind="keyword" />
+              <span>
+                Keywords only: the fine-tuned model is not installed. See models/README.md.
+              </span>
+            </p>
+          )}
         </div>
-        <button type="button" className="secondary" onClick={loadSamples}>
-          Load samples
-        </button>
       </header>
 
-      <main>
-        <form onSubmit={submit}>
-          <div className="field">
-            <div className="field-head">
-              <h2>
-                <label htmlFor="job">Job description</label>
-              </h2>
-            </div>
-            <textarea
-              id="job"
-              rows={11}
-              maxLength={20000}
-              value={jobDescription}
-              placeholder="Paste the job description"
-              onChange={(event) => {
-                reset()
-                setJobDescription(event.target.value)
-              }}
-            />
-          </div>
-
-          <ResumePicker
-            files={files}
-            onAdd={addFiles}
-            onRemove={(name) => {
-              reset()
-              setFiles((current) => current.filter((file) => file.name !== name))
-            }}
+      <div className="columns">
+        <div className="job">
+          <label htmlFor="job">Job description</label>
+          <textarea
+            id="job"
+            ref={jobField}
+            maxLength={MAX_DESCRIPTION_CHARS}
+            value={jobDescription}
+            placeholder="Paste it here"
+            aria-required="true"
+            aria-invalid={jobMissing}
+            aria-describedby={jobMissing ? 'job-error' : atLimit ? 'job-limit' : undefined}
+            onChange={(event) => changeJobDescription(event.target.value)}
           />
+          {jobMissing && (
+            <p id="job-error" className="field-error" role="alert">
+              Add a job description to rank against.
+            </p>
+          )}
+          {atLimit && (
+            <p id="job-limit" role="status">
+              This is the limit of {MAX_DESCRIPTION_CHARS.toLocaleString('en')} characters. Anything
+              after it was cut off.
+            </p>
+          )}
+        </div>
 
-          <fieldset>
-            <legend>Match by</legend>
-            <div className="methods">
-              {METHODS.map(({ id, name, detail, needsModel }) => (
-                <label key={id}>
-                  <input
-                    type="radio"
-                    name="method"
-                    value={id}
-                    checked={method === id}
-                    disabled={needsModel && !modelAvailable}
-                    onChange={() => {
-                      reset()
-                      setMethod(id)
-                    }}
-                  />
-                  <span>
-                    <strong>{name}</strong>
-                    <span className="hint">{detail}</span>
-                  </span>
-                </label>
-              ))}
-            </div>
-            {!modelAvailable && (
-              <p className="hint">
-                The fine-tuned model is not installed, so only keywords are available. See
-                models/README.md.
-              </p>
+        <main aria-busy={status.state === 'loading'}>
+          <div className={undo ? 'undo' : undefined}>
+            <p role="status">{undo?.message}</p>
+            {undo && (
+              <button type="button" className="secondary" onClick={undoRemoval}>
+                Undo
+              </button>
             )}
-          </fieldset>
-
-          <button type="submit" className="primary" disabled={!ready || loading}>
-            {loading ? 'Ranking…' : 'Rank resumes'}
-          </button>
-        </form>
-
-        <section aria-live="polite" aria-busy={loading}>
-          {status.state === 'idle' && (
-            <p className="placeholder">
-              {ready
-                ? 'Ready to rank.'
-                : 'Add a job description and at least three resumes, or load the samples.'}
-            </p>
+          </div>
+          {files.length === 0 ? (
+            <EmptyList
+              headingRef={heading}
+              error={errorMessage}
+              onAdd={addFiles}
+              onSamples={loadSamples}
+            />
+          ) : (
+            <ResumeList
+              headingRef={heading}
+              files={files}
+              usableCount={usable.length}
+              ranking={status.state === 'done' ? status.ranking : null}
+              order={order}
+              loading={status.state === 'loading'}
+              failed={status.source === 'ranking'}
+              error={errorMessage}
+              hint={hintFor({ status, usable })}
+              onAdd={addFiles}
+              onRemove={(name) =>
+                removeFiles(
+                  files.filter((file) => file.name !== name),
+                  `Removed ${name}.`,
+                )
+              }
+              onClear={() =>
+                removeFiles(
+                  [],
+                  files.length === 1 ? 'Removed 1 resume.' : `Removed ${files.length} resumes.`,
+                )
+              }
+              onOrder={(next) => moveRows(() => setOrder(next))}
+            />
           )}
-          {loading && (
-            <p className="placeholder">
-              Comparing {files.length} {files.length === 1 ? 'resume' : 'resumes'}. The first run
-              also loads the model.
-            </p>
-          )}
-          {status.state === 'error' && (
-            <p className="error" role="alert">
-              {status.message}
-            </p>
-          )}
-          {status.state === 'done' && <Results ranking={status.ranking} />}
-        </section>
-      </main>
-    </div>
+        </main>
+      </div>
+    </form>
   )
 }

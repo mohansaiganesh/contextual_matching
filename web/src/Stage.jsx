@@ -1,0 +1,119 @@
+import { useEffect, useState } from 'react'
+import FileName from './FileName.jsx'
+import { placeSheets, RULE } from './stage.js'
+
+// About one printed page.
+const EXCERPT_BYTES = 2400
+
+const isText = (file) => file.name.toLowerCase().endsWith('.txt')
+
+/** The first lines of a TXT file. The browser cannot read the text of a PDF or DOCX file. */
+function useExcerpt(file) {
+  const [excerpt, setExcerpt] = useState('')
+  useEffect(() => {
+    let current = true
+    setExcerpt('')
+    if (isText(file)) {
+      file
+        .slice(0, EXCERPT_BYTES)
+        .text()
+        .then((text) => current && setExcerpt(text.trim()))
+        // The sheet still shows the file name.
+        .catch(() => {})
+    }
+    return () => {
+      current = false
+    }
+  }, [file])
+  return excerpt
+}
+
+function Sheet({ file, place, position, active, onActive }) {
+  const excerpt = useExcerpt(file)
+  return (
+    <div
+      className={active ? 'sheet active' : 'sheet'}
+      style={{ '--across': place.across, '--size': place.size }}
+      onMouseEnter={() => onActive(file.name)}
+      onMouseLeave={() => onActive(null)}
+    >
+      <div className="sheet-shadow" />
+      <div className="paper">
+        <p className="paper-name">
+          {position && <span className="paper-position">{position}</span>}
+          <span>
+            <FileName name={file.name} />
+          </span>
+        </p>
+        <p className="paper-text">{isText(file) ? excerpt : file.name.split('.').pop().toUpperCase()}</p>
+      </div>
+    </div>
+  )
+}
+
+function Floor({ numbered }) {
+  return (
+    <>
+      <div className="floor" />
+      {RULE.map(({ score, size }) => (
+        <div key={score} className="rule-line" style={{ '--size': size }}>
+          {numbered && <span>{score.toFixed(2)}</span>}
+        </div>
+      ))}
+    </>
+  )
+}
+
+export function EmptyStage() {
+  return (
+    <div className="stage" aria-hidden="true">
+      <Floor numbered />
+      <div className="scene">
+        <div className="sheet" style={{ '--across': 0.5, '--size': 1 }}>
+          <div className="paper blank">
+            <svg viewBox="0 0 24 24" width="32" height="32">
+              <path
+                d="M12 15V4m0 0L7.5 8.5M12 4l4.5 4.5M4 15v3a2 2 0 002 2h12a2 2 0 002-2v-3"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Resumes as sheets of paper: the higher the score, the closer the sheet.
+ * Hidden from screen readers because the list next to it says the same.
+ */
+export default function Stage({ files, rows, order, ranked, active, onActive }) {
+  const places = placeSheets(rows, order)
+  const positions = new Map(rows.map(({ file, position }) => [file.name, position]))
+  return (
+    <div className="stage" aria-hidden="true">
+      <Floor numbered={ranked} />
+      {ranked && <p className="stage-caption">Closer means a higher score</p>}
+      <div className="scene">
+        {/* In the order of `files`: moving an element would cut off its transition. */}
+        {files
+          .filter((file) => places.has(file.name))
+          .map((file) => (
+            <Sheet
+              key={file.name}
+              file={file}
+              place={places.get(file.name)}
+              position={positions.get(file.name)}
+              active={active === file.name}
+              onActive={onActive}
+            />
+          ))}
+      </div>
+    </div>
+  )
+}

@@ -1,0 +1,296 @@
+import { useRef, useState } from 'react'
+import FileName from './FileName.jsx'
+import { ACCEPTED, fileProblem, formatSize, MAX_FILE_MB, MAX_FILES } from './files.js'
+import { buildRows, generalNotices, ORDERS } from './ranking.js'
+import ScoreScale, { Mark } from './ScoreScale.jsx'
+import Stage, { EmptyStage } from './Stage.jsx'
+
+const MARKS = { keyword_score: 'keyword', semantic_score: 'meaning' }
+
+const count = (number) => `${number} ${number === 1 ? 'resume' : 'resumes'}`
+
+function FileButton({ className, children, onAdd }) {
+  const input = useRef(null)
+  return (
+    <>
+      <button type="button" className={className} onClick={() => input.current.click()}>
+        {children}
+      </button>
+      <input
+        ref={input}
+        type="file"
+        multiple
+        hidden
+        accept={ACCEPTED}
+        onChange={(event) => {
+          onAdd([...event.target.files])
+          event.target.value = ''
+        }}
+      />
+    </>
+  )
+}
+
+function Value({ kind, label, value }) {
+  if (value === null) return null
+  return (
+    <span className="value">
+      <Mark kind={kind} />
+      <span className="visually-hidden">{label} </span>
+      {value.toFixed(2)}
+    </span>
+  )
+}
+
+function Row({ row, order, ranked, loading, active, transitionName, onActive, onRemove }) {
+  const { file, result, position, skipped } = row
+  const problem = skipped ?? fileProblem(file)
+  const waiting = loading && !problem
+  return (
+    <li
+      className={active ? 'active' : undefined}
+      style={{ viewTransitionName: transitionName }}
+      onMouseEnter={() => onActive(file.name)}
+      onMouseLeave={() => onActive(null)}
+      onFocus={() => onActive(file.name)}
+      onBlur={() => onActive(null)}
+    >
+      <span className="position">{waiting ? <span className="placeholder" /> : position}</span>
+      <div className="resume">
+        <h3>
+          <FileName name={file.name} />
+        </h3>
+        <p className="details">
+          {result && (
+            <>
+              <Value kind="keyword" label="Keywords" value={result.keyword_score} />
+              <Value kind="meaning" label="Meaning" value={result.semantic_score} />
+            </>
+          )}
+          <span className="quiet">{formatSize(file.size)}</span>
+        </p>
+        {problem && (
+          <p className="problem">
+            {ranked ? 'Not ranked' : 'Cannot be ranked'}: {problem}
+          </p>
+        )}
+      </div>
+      {waiting && (
+        <>
+          <div className="scale">
+            <span className="placeholder" />
+          </div>
+          <span className="score">
+            <span className="placeholder" />
+          </span>
+        </>
+      )}
+      {result && (
+        <>
+          <ScoreScale keyword={result.keyword_score} semantic={result.semantic_score} />
+          <span className="score">
+            <span className="visually-hidden">Score </span>
+            {result[order].toFixed(2)}
+          </span>
+        </>
+      )}
+      <button
+        type="button"
+        className="remove"
+        aria-label={`Remove ${file.name}`}
+        title="Remove"
+        onClick={() => onRemove(file.name)}
+      >
+        <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+          <path
+            d="M1.5 1.5l9 9M10.5 1.5l-9 9"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+          />
+        </svg>
+      </button>
+    </li>
+  )
+}
+
+function OrderControl({ order, onOrder }) {
+  return (
+    <div className="orders" role="group" aria-labelledby="order-label">
+      <span id="order-label">Order by</span>
+      <div className="segments">
+        {ORDERS.map(({ id, name }) => (
+          <button key={id} type="button" aria-pressed={order === id} onClick={() => onOrder(id)}>
+            {MARKS[id] && <Mark kind={MARKS[id]} />}
+            {name}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+export function EmptyList({ headingRef, error, onAdd, onSamples }) {
+  return (
+    <>
+      <div className="list-top">
+        <h2 ref={headingRef} tabIndex={-1}>
+          Drop resumes here
+        </h2>
+        <p className="quiet">
+          TXT, PDF or DOCX, up to {MAX_FILES} files of {MAX_FILE_MB} MB each
+        </p>
+        {error}
+        <div className="actions">
+          <FileButton className="primary" onAdd={onAdd}>
+            Choose files
+          </FileButton>
+          <button type="button" className="secondary" onClick={onSamples}>
+            Try it with five made-up resumes
+          </button>
+        </div>
+      </div>
+      <EmptyStage />
+      <dl className="list-body">
+        <div>
+          <dt>
+            <Mark kind="keyword" /> Keywords
+          </dt>
+          <dd>Finds the exact words of the job description in a resume.</dd>
+        </div>
+        <div>
+          <dt>
+            <Mark kind="meaning" /> Meaning
+          </dt>
+          <dd>Finds similar experience described in other words, using a fine-tuned DPR model.</dd>
+        </div>
+      </dl>
+    </>
+  )
+}
+
+function rankLabel({ loading, failed, usableCount }) {
+  if (loading) return 'Ranking…'
+  if (failed) return 'Try again'
+  return usableCount === 0 ? 'Rank resumes' : `Rank ${count(usableCount)}`
+}
+
+export default function ResumeList({
+  headingRef,
+  files,
+  usableCount,
+  ranking,
+  order,
+  loading,
+  failed,
+  error,
+  hint,
+  onAdd,
+  onRemove,
+  onClear,
+  onOrder,
+}) {
+  // The file whose row or sheet is pointed at, to show which two belong together.
+  const [active, setActive] = useState(null)
+  const rows = buildRows(files, ranking, order)
+  const onStage = rows.filter((row) => (ranking ? row.result : fileProblem(row.file) === null))
+  const notices = ranking ? generalNotices(files, ranking) : []
+  const scoreName =
+    ranking?.method === 'bm25' ? 'Keywords' : ORDERS.find(({ id }) => id === order).name
+  return (
+    <>
+      <div className="list-top">
+        <div className="list-head">
+          <h2 ref={headingRef} tabIndex={-1}>
+            {count(files.length)}
+            {ranking && <span className="visually-hidden">, ranked</span>}
+          </h2>
+          <div className="actions">
+            <FileButton className="secondary" onAdd={onAdd}>
+              Add files
+            </FileButton>
+            <button type="button" className="secondary" onClick={onClear}>
+              Remove all
+            </button>
+          </div>
+        </div>
+
+        <div className="toolbar">
+          {!ranking && (
+            // Not `disabled` while loading: that would drop keyboard focus.
+            <button type="submit" className="primary" aria-disabled={loading}>
+              {loading && <span className="spinner" aria-hidden="true" />}
+              {rankLabel({ loading, failed, usableCount })}
+            </button>
+          )}
+          {ranking?.method === 'hybrid' && <OrderControl order={order} onOrder={onOrder} />}
+          {ranking?.method === 'bm25' && (
+            <p className="only">
+              <Mark kind="keyword" /> Ordered by keywords
+            </p>
+          )}
+          <p className="quiet" role="status">
+            {hint}
+          </p>
+          {error}
+        </div>
+      </div>
+
+      <Stage
+        files={files}
+        rows={onStage}
+        order={order}
+        ranked={ranking !== null}
+        active={active}
+        onActive={setActive}
+      />
+
+      <div className="list-body">
+        {notices.map((notice) => (
+          <p key={notice} className="notice">
+            {notice}
+          </p>
+        ))}
+
+        {(ranking || loading) && (
+          <div className="column-names" aria-hidden="true">
+            <span className="name-resume">Resume</span>
+            <span className="name-scale">
+              <span>0</span>
+              <span>1</span>
+            </span>
+            <span className="name-score">{scoreName}</span>
+          </div>
+        )}
+        <ol className={ranking || loading ? 'resumes scored' : 'resumes'}>
+          {rows.map((row) => (
+            <Row
+              key={row.file.name}
+              row={row}
+              order={order}
+              ranked={ranking !== null}
+              loading={loading}
+              active={active === row.file.name}
+              transitionName={`resume-${files.indexOf(row.file)}`}
+              onActive={setActive}
+              onRemove={(name) => {
+                setActive(null)
+                onRemove(name)
+              }}
+            />
+          ))}
+        </ol>
+
+        {ranking && (
+          <div className="footnote">
+            <p>
+              Scores compare these resumes with each other: the best one gets 1.00. They are not a
+              percentage match, and adding or removing a resume can change them.
+            </p>
+            <p>This has not been checked for bias. Do not use it to make hiring decisions.</p>
+          </div>
+        )}
+      </div>
+    </>
+  )
+}
