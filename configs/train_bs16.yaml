@@ -1,0 +1,11 @@
+# The run that produced the best checkpoint (models/dpr-ft-bs16).
+# Plain full-precision training: slow on an 8 GB GPU (20-46 minutes per epoch).
+train_data: data/data.json
+valid_data: data/valid_data.json
+output_dir: models/dpr-ft-bs16-new
+batch_size: 16
+epochs: 12
+learning_rate: 1.0e-6
+accumulation_steps: 1
+mixed_precision: false
+seed: 42

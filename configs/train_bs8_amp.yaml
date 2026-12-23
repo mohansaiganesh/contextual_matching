@@ -1,0 +1,12 @@
+# Lower-memory option: mixed precision with gradient accumulation (about 2 minutes per epoch
+# on an RTX 4060 Laptop). Negatives come from within a batch, so each query still sees
+# 7 negatives here against 15 with batch size 16. Accumulation does not add negatives.
+train_data: data/data.json
+valid_data: data/valid_data.json
+output_dir: models/dpr-ft-bs8
+batch_size: 8
+epochs: 12
+learning_rate: 1.0e-6
+accumulation_steps: 4
+mixed_precision: true
+seed: 42
