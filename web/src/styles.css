@@ -1,4 +1,6 @@
-/* Paper on a desk: neutral surfaces, and warm sheets of paper on the stage as the only bright thing.
+/* The design rules are in DESIGN.md. Update the token tables there when a token changes here.
+
+   Paper on a desk: neutral surfaces, and warm sheets of paper on the stage as the only bright thing.
    Amber squares stand for keywords and blue circles for meaning everywhere on the page, so no
    other element uses these two colors. */
 :root {
