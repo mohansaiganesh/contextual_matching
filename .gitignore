@@ -1,0 +1,36 @@
+# Datasets and model weights stay local (see data/README.md, models/README.md)
+/data/*
+!/data/README.md
+/models/*
+!/models/README.md
+/results/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.python/
+venv/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.coverage
+
+# Web
+node_modules/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local Claude Code instructions
+/CLAUDE.md

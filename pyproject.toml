@@ -1,0 +1,50 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "contextual-matching"
+version = "0.1.0"
+description = "Rank resumes against a job description by combining keyword (BM25) and semantic (fine-tuned DPR) matching"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "huggingface-hub>=0.26",
+    "numpy>=1.26",
+    "rank-bm25>=0.2.2",
+    "safetensors>=0.4",
+    "torch>=2.5",
+    "tqdm>=4.66",
+    "transformers>=4.46,<5",
+    "pyyaml>=6.0",
+    "pypdf>=5.0",
+    "python-docx>=1.1",
+]
+
+[project.optional-dependencies]
+generate = ["groq>=0.11"]
+api = ["fastapi>=0.115", "uvicorn>=0.30", "python-multipart>=0.0.9"]
+minilm = ["sentence-transformers>=3.0"]
+dev = [
+    "contextual-matching[generate,api]",
+    "httpx>=0.27",
+    "pytest>=8.0",
+    "ruff>=0.6",
+]
+
+[project.scripts]
+cmatch = "contextual_matching.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
