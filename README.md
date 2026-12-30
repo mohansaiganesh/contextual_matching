@@ -1,69 +1,265 @@
-# contextual_matching
+<!-- ================== HEADER ================== -->
+<h1 align="center">Contextual Matching</h1>
+<h3 align="center"><em>Rank resumes against a job description, by <strong>keywords</strong> and by <strong>meaning</strong></em></h3>
 
-Project that matches resumes with a job description based on a combination of keyword and semantic
-matching.
+<!-- Tech Stack with Devicons + labels -->
+<table align="center">
+  <tr>
+    <td align="center" width="65">
+      <img src="https://cdn.jsdelivr.net/gh/devicons/devicon/icons/python/python-original.svg" width="45" height="35" alt="Python"><br>
+      <sub><b>Python</b></sub>
+    </td>
+    <td align="center" width="65">
+      <img src="https://cdn.jsdelivr.net/gh/devicons/devicon/icons/pytorch/pytorch-original.svg" width="45" height="35" alt="PyTorch"><br>
+      <sub><b>PyTorch</b></sub>
+    </td>
+    <td align="center" width="65">
+      <img src="https://cdn.jsdelivr.net/gh/devicons/devicon/icons/fastapi/fastapi-original.svg" width="45" height="35" alt="FastAPI"><br>
+      <sub><b>FastAPI</b></sub>
+    </td>
+    <td align="center" width="65">
+      <img src="https://cdn.jsdelivr.net/gh/devicons/devicon/icons/react/react-original.svg" width="45" height="35" alt="React"><br>
+      <sub><b>React</b></sub>
+    </td>
+    <td align="center" width="65">
+      <img src="https://cdn.jsdelivr.net/gh/devicons/devicon/icons/vitejs/vitejs-original.svg" width="45" height="35" alt="Vite"><br>
+      <sub><b>Vite</b></sub>
+    </td>
+  </tr>
+</table>
 
-Keyword search misses a resume that says "AWS and GCP" when the job asks for "modern cloud
-technologies". A semantic model can catch that, but may overlook an exact skill name. This project
-combines both: BM25 for keywords, and a Dense Passage Retrieval (DPR) model fine-tuned on resumes
-and job descriptions for meaning. You can use it from the command line or in a React web demo.
+<p align="center">
+  <!-- Status Badges: unified soft-orange theme (color F97316, labelColor 18181B) -->
+  <img src="https://img.shields.io/badge/Python-3.10%2B-F97316?style=for-the-badge&labelColor=18181B" alt="Python 3.10+">
+  <img src="https://img.shields.io/badge/PyTorch-2.5%2B-F97316?style=for-the-badge&labelColor=18181B" alt="PyTorch 2.5+">
+  <img src="https://img.shields.io/badge/React-19-F97316?style=for-the-badge&labelColor=18181B" alt="React 19">
+  <img src="https://img.shields.io/badge/Tests-47-F97316?style=for-the-badge&labelColor=18181B" alt="47 tests">
+  <!-- Last-commit badge needs the GitHub owner/repo. -->
+  <img src="https://img.shields.io/github/last-commit/<!-- TODO: GH_USER -->/<!-- TODO: GH_REPO -->?style=for-the-badge&color=F97316&labelColor=18181B" alt="Last Commit">
+</p>
 
-## How it works
+<img src="https://capsule-render.vercel.app/api?type=rect&height=2&color=gradient&customColorList=F97316,FB923C" width="100%" alt="">
 
-```mermaid
-flowchart LR
-    J[Job description] --> B[BM25]
-    R[Resumes] --> B
-    J --> Q[Question encoder]
-    R --> C[Context encoder]
-    Q --> S[Cosine similarity]
-    C --> S
-    B -->|divided by best score| H["1.1 x semantic + keyword"]
-    S -->|divided by best score| H
-    H --> O[Ranked resumes]
-```
+<h2 id="live-demo">🎬 Project Demo</h2>
 
-The two DPR encoders are BERT models. They are trained so that a job description lands close to its
-own resume and far from the other resumes in the batch.
+<table align="center">
+  <tr>
+    <td align="center"><b>📱 Mobile</b></td>
+    <td width="40"></td>
+    <td align="center"><b>🖥️ Desktop</b></td>
+  </tr>
+  <tr>
+    <td align="center">
+      <video src="<!-- TODO: mobile demo video URL -->" controls width="230" height="500"></video>
+    </td>
+    <td width="40"></td>
+    <td align="center">
+      <video src="<!-- TODO: desktop demo video URL -->" controls width="480" height="270"></video>
+    </td>
+  </tr>
+</table>
 
-## Results
+<p align="center">▶️ Video not loading or want higher resolution? <a href="<!-- TODO: YouTube (or other) demo URL -->">Watch it on YouTube</a>.</p>
 
-100 test job descriptions, each with 20 resumes of which 5 are relevant. Accuracy is the share of
-relevant resumes in the top 5.
+<img src="https://capsule-render.vercel.app/api?type=rect&height=2&color=gradient&customColorList=F97316,FB923C" width="100%" alt="">
+
+## 📖 Table of Contents
+1. [About the Project](#about-the-project)  
+2. [Tech Stack](#tech-stack)  
+3. [Features](#features)  
+4. [Architecture](#architecture)  
+5. [Getting Started](#getting-started)  
+6. [Project Structure](#project-structure)  
+7. [Screenshots](#screenshots)  
+8. [Usage](#usage)  
+9. [Challenges & Learnings](#challenges-learnings)  
+10. [Future Enhancements](#future-enhancements)  
+11. [Contributing](#contributing)  
+12. [License](#license)  
+13. [Contact](#contact)
+
+<img src="https://capsule-render.vercel.app/api?type=rect&height=2&color=gradient&customColorList=F97316,FB923C" width="100%" alt="">
+
+<h2 id="about-the-project">1. 🌟 About the Project</h2>
+
+Keyword search misses a resume that says "AWS and GCP" when the job asks for "modern cloud technologies". A semantic model can catch that, but it may overlook an exact skill name. This project combines the two: BM25 for keywords, and a Dense Passage Retrieval (DPR) model fine-tuned on resumes and job descriptions for meaning.
+
+> Paste a job description, add a pile of resumes, and get them back in order, with a keyword score and a meaning score for each one.
+
+You can use it from the command line or in a React web page. The repository also holds the code that builds the datasets, fine-tunes the model and runs the benchmark below.
+
+### Benchmark results
+
+There are 100 test job descriptions, each with 20 resumes of which 5 are relevant. Accuracy is the share of relevant resumes in the top 5.
 
 | Method | Accuracy | MRR | MAP | NDCG |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | BM25 | 63.0% (315/500) | 1.0000 | 0.9368 | 0.7160 |
 | DPR, not fine-tuned | 48.6% (243/500) | 0.7597 | 0.7101 | 0.5158 |
 | DPR, fine-tuned | 65.0% (325/500) | 0.9683 | 0.8966 | 0.7147 |
-| **BM25 + fine-tuned DPR** | **68.2% (341/500)** | **1.0000** | **0.9510** | **0.7611** |
+| **BM25 + fine-tuned DPR (default)** | **68.2% (341/500)** | **1.0000** | **0.9510** | **0.7611** |
 | MiniLM, not fine-tuned | 65.0% (325/500) | 0.9900 | 0.9435 | 0.7313 |
 | MiniLM + fine-tuned DPR | 68.6% (343/500) | 1.0000 | 0.9404 | 0.7568 |
 
-`cmatch evaluate` reproduces this table. The first four rows match the original project report.
+`cmatch evaluate` reproduces this table, and the first four rows match the original project report. For the two MiniLM rows, add `--methods minilm dpr-ft+minilm`.
 
-Read the numbers with these limits in mind:
+Read these numbers with some limits in mind:
 
-- **The test probably favours keyword matching.** In the code found for building the test set, each
-  job description was generated from three of the five relevant resumes, so it can repeat their
-  wording. BM25 always ranks a relevant resume first (MRR 1.0).
-- **MAP is lenient.** It divides by the relevant resumes found in the top 5, not by all five, so
-  missed resumes cost nothing. `cmatch evaluate` also prints the standard version, where the
-  combined method scores 0.6511 and BM25 0.5943.
-- **The set is small.** With 100 queries, a gap of one or two points, such as BM25 against
-  fine-tuned DPR, may be chance.
-- **Only the first 512 tokens** of a resume reach the DPR model.
-- **Do not use this to make hiring decisions.** It has not been checked for bias.
+- **The test probably favours keyword matching.** In the code found for building the test set, each job description was generated from three of its five relevant resumes, so it can repeat their wording. BM25 always ranks a relevant resume first (MRR 1.0). The builder for the validation and test sets in this repository is new: it follows the method in the project report and uses all five relevant resumes for each job description.
+- **MAP is lenient here.** It divides by the relevant resumes found in the top 5, not by all five, so missed resumes cost nothing. Under the standard definition, which `cmatch evaluate` also prints, the combined method scores 0.6511 and BM25 scores 0.5943.
+- **The set is small.** With 100 queries, a gap of one or two points, such as BM25 against fine-tuned DPR, may be chance.
+- **Long resumes are cut.** Only the first 512 tokens reach the DPR model.
 
-## Setup
+> ⚠️ **Do not use this to make hiring decisions.** It has not been checked for bias.
 
-Requires Python 3.10 or newer, and Node.js 20.19 or newer for the web page. A CUDA GPU is optional
-for ranking and strongly recommended for training.
+<img src="https://capsule-render.vercel.app/api?type=rect&height=2&color=gradient&customColorList=F97316,FB923C" width="100%" alt="">
 
-With [uv](https://docs.astral.sh/uv/), in PowerShell. This keeps everything in the project folder,
-including Python itself, and uses nothing from other Python installations:
+<h2 id="tech-stack">2. 🛠 Tech Stack</h2>
+
+<p>
+  <img src="https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python">
+  <img src="https://img.shields.io/badge/PyTorch-EE4C2C?style=flat-square&logo=pytorch&logoColor=white" alt="PyTorch">
+  <img src="https://img.shields.io/badge/Transformers-555555?style=flat-square" alt="Hugging Face Transformers">
+  <img src="https://img.shields.io/badge/Sentence_Transformers-555555?style=flat-square" alt="Sentence Transformers">
+  <img src="https://img.shields.io/badge/rank__bm25-555555?style=flat-square" alt="rank_bm25">
+  <img src="https://img.shields.io/badge/NumPy-013243?style=flat-square&logo=numpy&logoColor=white" alt="NumPy">
+  <br>
+  <img src="https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white" alt="FastAPI">
+  <img src="https://img.shields.io/badge/Uvicorn-555555?style=flat-square" alt="Uvicorn">
+  <img src="https://img.shields.io/badge/pypdf-555555?style=flat-square" alt="pypdf">
+  <img src="https://img.shields.io/badge/python__docx-555555?style=flat-square" alt="python-docx">
+  <img src="https://img.shields.io/badge/Groq-F55036?style=flat-square" alt="Groq">
+  <br>
+  <img src="https://img.shields.io/badge/React-61DAFB?style=flat-square&logo=react&logoColor=black" alt="React">
+  <img src="https://img.shields.io/badge/JavaScript-F7DF1E?style=flat-square&logo=javascript&logoColor=black" alt="JavaScript">
+  <img src="https://img.shields.io/badge/Vite-646CFF?style=flat-square&logo=vite&logoColor=white" alt="Vite">
+  <img src="https://img.shields.io/badge/CSS3-1572B6?style=flat-square&logo=css3&logoColor=white" alt="CSS3">
+  <br>
+  <img src="https://img.shields.io/badge/Pytest-0A9EDC?style=flat-square&logo=pytest&logoColor=white" alt="Pytest">
+  <img src="https://img.shields.io/badge/Ruff-555555?style=flat-square" alt="Ruff">
+</p>
+
+| Layer | Technologies |
+| --- | --- |
+| **Matching** | PyTorch 2.5+, Transformers 4.46+ (below 5), rank_bm25, NumPy, Sentence Transformers (optional MiniLM comparison) |
+| **Backend** | FastAPI, Uvicorn, pypdf and python-docx for reading resumes |
+| **Frontend** | React 19, Vite 8, plain CSS |
+| **Dataset generation** | Groq API, `openai/gpt-oss-20b` by default |
+| **Testing and linting** | Pytest, Ruff |
+
+> **Why this stack:** Training, benchmarking and serving are all Python, so the ranking code that is measured is also the code that runs behind the command line and the web page. BM25 needs no model at all, which means ranking still works before the DPR weights are installed.
+
+<img src="https://capsule-render.vercel.app/api?type=rect&height=2&color=gradient&customColorList=F97316,FB923C" width="100%" alt="">
+
+<h2 id="features">3. ✨ Features</h2>
+
+- ✅ **Combined ranking:** keyword and meaning scores are merged into one order, and each resume shows both parts.
+- ✅ **Three ways to sort:** in the web page, reorder a finished ranking by Combined, Keywords or Meaning without running it again.
+- ✅ **TXT, PDF and DOCX resumes:** the page takes up to 50 files of 5 MB each and says why a file could not be ranked.
+- ✅ **A stage of paper sheets:** resumes stand at a distance set by their score, and clicking one opens it in full.
+- ✅ **Nothing is stored:** uploaded resumes are processed in memory and never saved.
+- ✅ **Runs without the model:** if no checkpoint is installed, ranking falls back to keywords and tells you so.
+- ✅ **Works offline:** Hugging Face models are kept in the project folder and are not looked up again once downloaded.
+- ✅ **Light and dark themes:** the page follows the system theme, or the light or dark theme chosen at the top right.
+- ✅ **Reproducible benchmark:** one command compares up to six ranking methods and can save the results as JSON.
+- ✅ **Training and dataset tools:** fine-tune DPR from a YAML config, or build new datasets from a resume corpus. An interrupted dataset build continues where it stopped.
+
+<img src="https://capsule-render.vercel.app/api?type=rect&height=2&color=gradient&customColorList=F97316,FB923C" width="100%" alt="">
+
+<h2 id="architecture">4. 🏗 Architecture</h2>
+
+Every ranking method is a scorer: it takes a job description and a list of resumes and returns one number per resume. BM25, DPR and MiniLM each implement that interface, and the combined scorer wraps any two of them. A few rules hold the rest together:
+
+1. **One entry point for user files.** The command line and the web API both rank through `RankingService`, so they give the same answer.
+2. **Same scorers everywhere.** The benchmark, the validation step after each training epoch and the service share them.
+3. **The model loads late.** DPR is loaded on the first ranking that needs it, behind a lock.
+4. **Scores are relative.** The best resume in a request gets 1. A score is not a percentage match.
+
+```mermaid
+flowchart TD
+    WEB["React page"] -- "/api" --> API["FastAPI app"]
+    CLI["cmatch command line"] -- "serve" --> API
+    CLI -- "rank" --> SVC["RankingService"]
+    API --> SVC
+    CLI -- "evaluate" --> BENCH["Benchmark"]
+    CLI -- "train" --> TRAIN["Trainer"]
+    CLI -- "build-train, build-eval" --> BUILD["Dataset builders"]
+
+    SVC --> HYB["HybridScorer"]
+    BENCH --> HYB
+    HYB --> BM25["BM25Scorer"]
+    HYB --> DPR["DenseScorer (DPR)"]
+    TRAIN -- "validation" --> BENCH
+
+    CORPUS[("Resume corpus")] --> BUILD
+    BUILD <--> GROQ["Groq API"]
+    BUILD --> DATA[("JSON datasets")]
+    DATA --> TRAIN
+    DATA --> BENCH
+    TRAIN --> CKPT[("Fine-tuned encoders")]
+    CKPT --> DPR
+    HF["Hugging Face Hub"] -. "first use only" .-> HUB[("models/hub")]
+    HUB --> DPR
+    HUB --> TRAIN
+
+    classDef client fill:#dcfce7,stroke:#16a34a,stroke-width:1px,color:#14532d;
+    classDef store  fill:#dbeafe,stroke:#2563eb,stroke-width:1px,color:#1e3a8a;
+    classDef cloud  fill:#ede9fe,stroke:#7c3aed,stroke-width:1px,color:#4c1d95;
+    classDef ext    fill:#f3f4f6,stroke:#9ca3af,stroke-width:1px,color:#374151;
+    class WEB,CLI client;
+    class CORPUS,DATA,CKPT,HUB store;
+    class API,SVC,HYB,BM25,DPR,BENCH,TRAIN,BUILD cloud;
+    class GROQ,HF ext;
+```
+
+This is what happens to one job description and its resumes in a combined ranking:
+
+```mermaid
+flowchart LR
+    J["Job description"] --> B["BM25"]
+    R["Resumes"] --> B
+    J --> Q["Question encoder"]
+    R --> C["Context encoder"]
+    Q --> S["Cosine similarity"]
+    C --> S
+    B -- "divided by best score" --> H["1.1 x semantic + keyword"]
+    S -- "divided by best score" --> H
+    H --> O["Ranked resumes"]
+```
+
+**How a score is made.** DPR uses two BERT encoders, one for job descriptions and one for resumes, and compares their outputs with cosine similarity. BM25 builds its word statistics from the resumes in the request. Each set of scores is divided by its own best value, then added together with a weight of 1.1 on the semantic side.
+
+**How the model is trained.** The encoders learn to place a job description close to its own resume and far from the other resumes in the batch. Batch size therefore changes the task itself: a batch of 16 gives each job description 15 wrong answers to learn from, and a batch of 8 gives only 7.
+
+The approach follows [Dense Passage Retrieval for Open-Domain Question Answering](https://arxiv.org/abs/2004.04906) (2020). The resume corpus comes from [Skills prediction based on multi-label resume classification using CNN with model predictions explanation](https://doi.org/10.1007/s00521-020-05302-x) (2020).
+
+<img src="https://capsule-render.vercel.app/api?type=rect&height=2&color=gradient&customColorList=F97316,FB923C" width="100%" alt="">
+
+<h2 id="getting-started">5. 🚀 Getting Started</h2>
+
+### Prerequisites
+
+```text
+Python 3.10 or newer
+Node.js 20.19 or newer   (web page only)
+uv                       (recommended, https://docs.astral.sh/uv/)
+CUDA GPU                 (optional for ranking, strongly recommended for training)
+```
+
+An API key is needed only to generate new datasets. Set it in your shell, because `.env` files are not loaded automatically:
+
+```bash
+export GROQ_API_KEY=...        # PowerShell: $env:GROQ_API_KEY = "..."
+```
+
+### Installation
+
+With uv, in PowerShell. This keeps everything in the project folder, including Python itself, and uses nothing from other Python installations. The environment takes several gigabytes.
 
 ```powershell
+git clone https://github.com/mohansaiganesh/contextual_matching.git
+cd contextual_matching
+
 $env:UV_PYTHON_INSTALL_DIR = "$PWD\.python"
 uv python install 3.11 --no-bin --no-registry
 uv venv --seed --python (Get-Item .python\cpython-3.11.*\python.exe)[0].FullName .venv
@@ -71,34 +267,129 @@ uv pip install --python .venv\Scripts\python.exe --torch-backend auto -e ".[dev,
 .venv\Scripts\activate
 ```
 
-`--torch-backend auto` picks the PyTorch build for your GPU, or the CPU build if there is none. The
-environment takes several gigabytes. To move or rename the project folder, delete `.venv` and
-`.python` and run these commands again.
+`--torch-backend auto` picks the PyTorch build for your GPU, or the CPU build if there is none. To move or rename the folder later, delete `.venv` and `.python` and run these commands again.
 
-Without uv, on any system with Python installed:
+Without uv, from the cloned folder on any system:
 
 ```bash
 python -m venv .venv
-.venv\Scripts\activate            # macOS and Linux: source .venv/bin/activate
+source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -e ".[dev,minilm]"
 ```
 
-On Windows, `pip` installs PyTorch without GPU support. For a GPU, first install the build that
-[pytorch.org](https://pytorch.org/get-started/locally/) recommends for your CUDA version.
+On Windows, `pip` installs PyTorch without GPU support. For a GPU, first install the build that [pytorch.org](https://pytorch.org/get-started/locally/) recommends for your CUDA version.
 
-Datasets and the fine-tuned model are not in git. See [data/README.md](data/README.md) and
-[models/README.md](models/README.md).
+**Datasets and weights are not in git.** The datasets contain real resume text, and a checkpoint is about 870 MB. [data/README.md](data/README.md) and [models/README.md](models/README.md) explain where each file goes. Without a checkpoint you can still rank by keywords.
 
-## Usage
+### Run the App
 
-Run commands from the repository root.
+Run these from the repository root:
+
+```bash
+cd web
+npm install
+npm run build
+cd ..
+cmatch serve                   # http://127.0.0.1:8001
+```
+
+While working on the page, run `cmatch serve` and `npm run dev` side by side instead. The design rules for the page are in [DESIGN.md](DESIGN.md).
+
+### Scripts
+
+| command | what it does |
+| --- | --- |
+| `cmatch rank` | Rank resume files or folders against a job description |
+| `cmatch serve` | Start the API and the built web page |
+| `cmatch evaluate` | Benchmark the ranking methods |
+| `cmatch train` | Fine-tune DPR from a YAML config |
+| `cmatch build-train` | Generate training pairs with Groq |
+| `cmatch build-eval` | Generate validation and test sets with Groq |
+| `npm run dev` | In `web/`: hot reload, used next to a running `cmatch serve` |
+| `npm run build` | In `web/`: build the page into `web/dist` |
+| `pytest` | Run the tests; no GPU, network or model needed |
+| `ruff check .` | Lint the Python code |
+
+<img src="https://capsule-render.vercel.app/api?type=rect&height=2&color=gradient&customColorList=F97316,FB923C" width="100%" alt="">
+
+<h2 id="project-structure">6. 📂 Project Structure</h2>
+
+```text
+contextual_matching
+┣ 📂 configs                     # training settings (batch size 16, or 8 with mixed precision)
+┣ 📂 data                        # datasets, not in git; its README lists the files
+┣ 📂 models                      # checkpoints and downloaded models, not in git
+┣ 📂 references                  # made-up job description and resumes, not in git
+┣ 📂 src/contextual_matching
+┃ ┣ 📂 data                      # corpus reader, dataset builders, PyTorch dataset
+┃ ┣ 📂 evaluation                # metrics and benchmark
+┃ ┣ 📂 models                    # dual encoder, contrastive loss, local model loading
+┃ ┣ 📂 retrieval                 # BM25, DPR, MiniLM and combined scorers
+┃ ┣ 📂 training                  # training loop
+┃ ┣ 📜 api.py                    # FastAPI app
+┃ ┣ 📜 cli.py                    # cmatch commands
+┃ ┣ 📜 config.py                 # paths, model names and defaults
+┃ ┣ 📜 documents.py              # text from TXT, PDF and DOCX files
+┃ ┗ 📜 service.py                # ranking shared by the command line and the API
+┣ 📂 tests                       # Pytest suite
+┣ 📂 web                         # React page (Vite)
+┃ ┣ 📂 src
+┃ ┣ 📜 index.html
+┃ ┗ 📜 vite.config.js
+┣ 📜 .env.example
+┣ 📜 DESIGN.md                   # design rules for the web page
+┗ 📜 pyproject.toml
+```
+
+<img src="https://capsule-render.vercel.app/api?type=rect&height=2&color=gradient&customColorList=F97316,FB923C" width="100%" alt="">
+
+<h2 id="screenshots">7. 🖼 Screenshots</h2>
+
+<!-- TODO: add screenshots. Replace the placeholders below with real image paths (e.g.
+     ./assets/screen1.png). Keep or trim columns to match how many screenshots you have. -->
+<table align="center">
+  <tr>
+    <td align="center"><b><!-- TODO: caption --></b></td>
+    <td width="40"></td>
+    <td align="center"><b><!-- TODO: caption --></b></td>
+    <td width="40"></td>
+    <td align="center"><b><!-- TODO: caption --></b></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="<!-- TODO: ./assets/screen1.png -->" alt="" width="220"></td>
+    <td width="40"></td>
+    <td align="center"><img src="<!-- TODO: ./assets/screen2.png -->" alt="" width="220"></td>
+    <td width="40"></td>
+    <td align="center"><img src="<!-- TODO: ./assets/screen3.png -->" alt="" width="220"></td>
+  </tr>
+</table>
+
+<img src="https://capsule-render.vercel.app/api?type=rect&height=2&color=gradient&customColorList=F97316,FB923C" width="100%" alt="">
+
+<h2 id="usage">8. ⚡ Usage</h2>
+
+### In the browser
+
+1. Start `cmatch serve` and open http://127.0.0.1:8001.
+2. Paste the job description.
+3. Drop resumes anywhere on the page, or press **Choose files**. Use at least three, because keyword matching needs a few resumes to tell which words are distinctive.
+4. Press **Rank**. The first run takes longer because it also loads the model.
+5. Switch the order between **Combined**, **Keywords** and **Meaning**, and click a resume, on its sheet or in the list, to read it in full.
+
+If you build the page with a local `references/` folder, it also offers made-up resumes to try. That folder is not in git. It needs a `job_description.txt`, and at least five `.txt` files in `resumes/` or `resumes_50/`.
+
+### On the command line
 
 ```bash
 # Rank a folder of resumes (.txt, .pdf, .docx) against a job description
 cmatch rank path/to/job_description.txt path/to/resumes
 
-# Run the benchmark; choose methods with --methods
+# Use keywords only, with no model needed
+cmatch rank path/to/job_description.txt path/to/resumes --method bm25
+
+# Benchmark the four main methods; choose others, such as the MiniLM rows, with --methods
 cmatch evaluate
+cmatch evaluate --methods minilm dpr-ft+minilm
 
 # Fine-tune; add --limit 12 for a quick check of the setup
 cmatch train --config configs/train_bs16.yaml
@@ -108,59 +399,71 @@ cmatch build-train --output data/new/data.json
 cmatch build-eval --train data/new/data.json --output-dir data/new
 ```
 
-For the MiniLM rows, add `--methods minilm dpr-ft+minilm`.
+A ranking of five made-up resumes looks like this:
 
-### Web demo
-
-```bash
-cd web
-npm install
-npm run build
-cd ..
-cmatch serve                      # http://127.0.0.1:8000
+```text
+Rank  Score   Keyword   Semantic  Resume
+1     1.000   1.000     1.000     arjun_mehta_python_developer.txt
+2     0.828   0.775     0.876     brianna_kowalski_backend_engineer.txt
+3     0.743   0.583     0.889     carlos_quintanar_front_end_developer.txt
+4     0.688   0.567     0.798     edward_lindqvist_construction_project_manager.txt
+5     0.624   0.430     0.800     denise_whitfield_network_administrator.txt
 ```
 
-While working on the page, run `cmatch serve` and `npm run dev` side by side instead. Uploaded
-resumes are processed in memory and are not saved. Click a resume, on its sheet or in the list, to
-read it in full.
+<img src="https://capsule-render.vercel.app/api?type=rect&height=2&color=gradient&customColorList=F97316,FB923C" width="100%" alt="">
 
-The page offers made-up resumes to try only if it was built with a local `references/` folder, which
-is not in git: `job_description.txt`, and at least five `.txt` files in `resumes/` or `resumes_50/`.
+<h2 id="challenges-learnings">9. 🧠 Challenges & Learnings</h2>
 
-The page follows the system theme, or the light or dark theme chosen at the top right. The design
-rules are in [DESIGN.md](DESIGN.md).
+| Challenge | Solution &amp; takeaway |
+| --- | --- |
+| **Gradient accumulation that did nothing.** The original notebook for batch size 8 cleared gradients on every step, so three of every four batches had no effect. | Gradients are now cleared only after an optimizer step, and a test guards against the bug coming back. The 63.0% that the project report gives for that model comes from the faulty run, and it has not been retrained. The default model used batch size 16 without accumulation and was never affected. |
+| **Accumulation is not a bigger batch.** Wrong answers come from the other rows of the same batch, so accumulating small batches does not add any. | Both configs are kept, with the trade-off written down: batch size 16 for the best checkpoint, batch size 8 with mixed precision for GPUs with less memory. |
+| **BM25 on very small sets.** With only a few resumes, the best BM25 score can be zero or negative, and dividing by it would fail or reverse the order. | Scaling handles that case separately and keeps the order. The service also warns when there are fewer than three resumes. |
+| **Line breaks glued words together.** BM25 splits on single spaces, so text from a PDF could join the last word of a line to the first word of the next. | Text from user files has its whitespace collapsed before scoring. Benchmark data is left as it was, so the published numbers still hold. |
+| **A metric that looked too good.** The original MAP ignores relevant resumes that were missed. | The original value is kept for comparison, and the standard one is printed next to it. |
+| **Slow starts without a connection.** Loading Hugging Face models by name contacts the server every time and retries for a long while when offline. | Models load from a folder inside the project, and only missing ones are downloaded. |
+| **A retired model.** Groq shut down `llama3-8b-8192`, which wrote the original job descriptions. | The default is now `openai/gpt-oss-20b`, and `--model` changes it. |
 
-## Project structure
+<img src="https://capsule-render.vercel.app/api?type=rect&height=2&color=gradient&customColorList=F97316,FB923C" width="100%" alt="">
 
-```
-configs/                    training settings
-references/                 made-up job description and resumes (not in git)
-src/contextual_matching/
-  data/                     corpus reader, dataset builders, PyTorch dataset
-  models/                   dual encoder and contrastive loss
-  retrieval/                BM25, DPR, MiniLM and combined scorers
-  training/                 training loop
-  evaluation/               metrics and benchmark
-  service.py                ranking shared by the command line and the API
-  api.py, cli.py            FastAPI app and `cmatch` commands
-tests/                      run with `pytest`; no GPU, network or model needed
-web/                        React page (Vite)
-```
+<h2 id="future-enhancements">10. 🚧 Future Enhancements</h2>
 
-## Differences from the original notebooks
+There is no fixed roadmap. These are the open gaps that the current limits point to:
 
-- **Gradient accumulation is fixed.** The batch-size-8 notebook cleared gradients on every step, so
-  three of every four batches had no effect. The 63.0% that the report gives for that model comes
-  from the faulty run; it has not been retrained. The model used here (batch size 16) did not use
-  accumulation and is unaffected.
-- **Groq model.** The original `llama3-8b-8192` has been shut down. The default is now
-  `openai/gpt-oss-20b`; change it with `--model`.
-- **The validation and test set builder is new.** It follows the method in the report and uses all
-  five relevant resumes for each job description.
+- ⚖️ Check the rankings for bias.
+- 📄 Take the text after the first 512 tokens of a resume into account.
+- 📊 Build a larger test set that depends less on the wording of the relevant resumes.
+- 🔁 Retrain the batch size 8 model now that gradient accumulation is fixed.
 
-## References
+<!-- TODO: add or replace with your own planned enhancements -->
 
-- [Skills prediction based on multi-label resume classification using CNN with model predictions
-  explanation](https://doi.org/10.1007/s00521-020-05302-x), 2020. Source of the resume corpus.
-- [Dense Passage Retrieval for Open-Domain Question Answering](https://arxiv.org/abs/2004.04906),
-  2020. The DPR model.
+<img src="https://capsule-render.vercel.app/api?type=rect&height=2&color=gradient&customColorList=F97316,FB923C" width="100%" alt="">
+
+<h2 id="contributing">11. 🤝 Contributing</h2>
+
+This is a personal portfolio project and isn't currently accepting external contributions, but
+feedback and questions are welcome (see [Contact](#contact)).
+
+<img src="https://capsule-render.vercel.app/api?type=rect&height=2&color=gradient&customColorList=F97316,FB923C" width="100%" alt="">
+
+<h2 id="license">12. 📝 License</h2>
+
+Personal **portfolio project**, shared to demonstrate engineering work and **not licensed for reuse**.
+No license is granted, so please don't redistribute or use the source without permission.
+
+<img src="https://capsule-render.vercel.app/api?type=rect&height=2&color=gradient&customColorList=F97316,FB923C" width="100%" alt="">
+
+<h2 id="contact">13. 📬 Contact</h2>
+
+<p align="left">
+  <img src="https://img.shields.io/badge/<!-- TODO: Your_Name -->-18181B?style=for-the-badge" alt="Name">&nbsp;&nbsp;
+  <a href="<!-- TODO: LinkedIn URL -->">
+    <img src="https://img.shields.io/badge/LinkedIn-0A66C2?style=for-the-badge&logo=linkedin&logoColor=white" alt="LinkedIn">
+  </a>
+  <a href="<!-- TODO: Portfolio URL -->">
+    <img src="https://img.shields.io/badge/Portfolio-F97316?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Portfolio">
+  </a>
+  <a href="mailto:<!-- TODO: email@example.com -->">
+    <img src="https://img.shields.io/badge/Email-EA4335?style=for-the-badge&logo=gmail&logoColor=white" alt="Email">
+  </a>
+</p>
