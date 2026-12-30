@@ -27,11 +27,11 @@ function useExcerpt(file) {
   return excerpt
 }
 
-function Sheet({ file, place, position, active, onActive, onOpen }) {
+function Sheet({ file, place, position, front, active, onActive, onOpen }) {
   const excerpt = useExcerpt(file)
   return (
     <div
-      className={active ? 'sheet active' : 'sheet'}
+      className={`sheet${front ? ' front' : ''}${active ? ' active' : ''}`}
       style={{ '--across': place.across, '--size': place.size }}
       onMouseEnter={() => onActive(file.name)}
       onMouseLeave={() => onActive(null)}
@@ -94,6 +94,8 @@ export function EmptyStage() {
  */
 export default function Stage({ files, rows, order, ranked, active, onActive, onOpen }) {
   const places = placeSheets(rows, order)
+  // The best sheet, or the last one before a ranking.
+  const front = rows.at(ranked ? 0 : -1)?.file
   const positions = new Map(rows.map(({ file, position }) => [file.name, position]))
   return (
     <div className="stage" aria-hidden="true">
@@ -109,6 +111,7 @@ export default function Stage({ files, rows, order, ranked, active, onActive, on
               file={file}
               place={places.get(file.name)}
               position={positions.get(file.name)}
+              front={file === front}
               active={active === file.name}
               onActive={onActive}
               onOpen={onOpen}

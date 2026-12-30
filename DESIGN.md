@@ -185,6 +185,9 @@ below it.
 
 - **Distance is the score** in the chosen order, limited to 0 to 1. `web/src/stage.js` holds the
   formula, shared by the sheets and the rule. Never move a sheet closer for any other reason.
+- **The sheet that is pointed at slides up out of the pile** until its name is above the sheets in
+  front of it, and stays behind them. A far sheet also grows to `--held`, so that its name can be read.
+  It never comes to the front or covers the pile.
 - **Before a ranking** all sheets stand at one distance and the rule has no numbers, because no order
   exists yet.
 - **The best sheet stands front right.** The others step back to the left, so the start of each name
