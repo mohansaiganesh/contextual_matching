@@ -5,7 +5,7 @@ export default defineConfig({
   plugins: [react()],
   server: {
     // `cmatch serve` provides the API while the page runs with hot reload.
-    proxy: { '/api': 'http://127.0.0.1:8000' },
+    proxy: { '/api': 'http://127.0.0.1:8001' },
     // The sample texts live in ../references.
     fs: { allow: ['..'] },
   },
