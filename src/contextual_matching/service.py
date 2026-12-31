@@ -30,6 +30,7 @@ from .reader import DocumentReader
 from .retrieval.base import Scorer, rank_indices
 from .retrieval.bm25 import BM25Scorer
 from .retrieval.hybrid import HybridScorer, scale_by_max
+from .retrieval.words import plain_words
 from .store import Pool, PoolStore
 from .worker import ModelWorker
 
@@ -203,7 +204,7 @@ class RankingService:
         keyword = similarity = None
         if method != "dense":
             with timer("keywords"):
-                keyword = BM25Scorer().score(query, documents)
+                keyword = BM25Scorer(plain_words).score(query, documents)
         if method != "bm25":
             with timer("model"):
                 similarity = self.worker.score(query, documents)

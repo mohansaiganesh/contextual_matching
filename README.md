@@ -97,23 +97,41 @@ There are 100 test job descriptions, each with 20 resumes of which 5 are relevan
 | BM25 | 63.0% (315/500) | 1.0000 | 0.9368 | 0.7160 |
 | DPR, not fine-tuned | 48.6% (243/500) | 0.7597 | 0.7101 | 0.5158 |
 | DPR, fine-tuned | 65.0% (325/500) | 0.9683 | 0.8966 | 0.7147 |
-| **BM25 + fine-tuned DPR (default)** | **68.2% (341/500)** | **1.0000** | **0.9510** | **0.7611** |
+| BM25 + fine-tuned DPR | 68.2% (341/500) | 1.0000 | 0.9510 | 0.7611 |
+| BM25, improved keywords | 66.2% (331/500) | 1.0000 | 0.9460 | 0.7434 |
+| BM25 + fine-tuned DPR, improved keywords | 70.2% (351/500) | 1.0000 | 0.9547 | 0.7757 |
+| **The same with whole resumes (what the app uses)** | **71.6% (358/500)** | **1.0000** | **0.9537** | **0.7861** |
 | MiniLM, not fine-tuned | 65.0% (325/500) | 0.9900 | 0.9435 | 0.7313 |
 | MiniLM + fine-tuned DPR | 68.6% (343/500) | 1.0000 | 0.9404 | 0.7568 |
 
-`cmatch evaluate` reproduces this table, and the first four rows match the original project report. For the two MiniLM rows, add `--methods minilm dpr-ft+minilm`.
+`cmatch evaluate` reproduces this table, and the first four rows match the original project report. The [improved keywords](#improved-keywords) and [whole resumes](#reading-whole-resumes) are explained below. For the two MiniLM rows, add `--methods minilm dpr-ft+minilm`.
 
 Read these numbers with some limits in mind:
 
 - **The test probably favours keyword matching.** In the code found for building the test set, each job description was generated from three of its five relevant resumes, so it can repeat their wording. BM25 always ranks a relevant resume first (MRR 1.0). The builder for the validation and test sets in this repository is new: it follows the method in the project report and uses all five relevant resumes for each job description.
-- **MAP is lenient here.** It divides by the relevant resumes found in the top 5, not by all five, so missed resumes cost nothing. Under the standard definition, which `cmatch evaluate` also prints, the combined method scores 0.6511 and BM25 scores 0.5943.
+- **MAP is lenient here.** It divides by the relevant resumes found in the top 5, not by all five, so missed resumes cost nothing. Under the standard definition, which `cmatch evaluate` also prints, the combined method of the report scores 0.6511, BM25 0.5943 and the app 0.6868.
 - **The set is small.** With 100 queries, a gap of one or two points, such as BM25 against fine-tuned DPR, may be chance.
-- **The table reads the start of each resume.** Only the first 512 tokens reach the DPR model there, to stay comparable with the report. See the next section.
-- **It ranks 20 resumes at a time.** Among 2,000 resumes, with only the same role counted as relevant, combined ranking finds 173 of 500 in the top 5 and BM25 finds 160. The labels are incomplete there, so read this as a comparison and not as an accuracy. On the validation set the two are about equal.
+- **Most rows read only the start of each resume.** Only the first 512 tokens reach the DPR model there, to stay comparable with the report. The app row reads all of it.
+- **It ranks 20 resumes at a time.** Among 2,000 resumes, with only the same role counted as relevant, the original combined ranking finds 173 of 500 in the top 5 and BM25 finds 160. With improved keywords, the app finds 176 and BM25 alone 179. On the validation set the app finds 169 and BM25 alone 178, so in a large pool the meaning score may add little. The labels are incomplete there, so read this as a comparison and not as an accuracy. Repeat it with `--large-pool`.
+
+### Improved keywords
+
+The original keyword matching needs exactly the same characters, so "Python" does not match "Python,", and words such as "and" count like any other. The app ignores capitals, the punctuation around a word and a fixed list of filler words. The first four rows of the table keep the original rule.
+
+| Correct of 500 | Original keywords | Improved keywords |
+| --- | --- | --- |
+| Validation, BM25 | 293 | 308 |
+| Validation, combined | 325 | 331 |
+| Validation, combined with whole resumes | 332 | 341 |
+| Test, BM25 | 315 | 331 |
+| Test, combined | 341 | 351 |
+| Test, combined with whole resumes | 351 | **358** |
+
+All six results are better. The gain for BM25 alone is clear on both sets, but each combined gain is small enough that chance could explain it. Different forms of a word, such as "test" and "tests", still do not match.
 
 ### Reading whole resumes
 
-The app splits a long resume into overlapping parts and combines the first and the best one. This is the default for ranking your own files; `--start-only` turns it off.
+The app splits a long resume into overlapping parts and combines the first and the best one. This is the default for ranking your own files; `--start-only` turns it off. This comparison uses the original keywords.
 
 | Correct of 500 | Start only | Whole resume |
 | --- | --- | --- |
@@ -265,7 +283,7 @@ flowchart LR
     H --> O["Ranked resumes"]
 ```
 
-**How a score is made.** DPR uses two BERT encoders, one for job descriptions and one for resumes, and compares their outputs with cosine similarity. BM25 builds its word statistics from the resumes in the request or pool. Each set of scores is divided by its own best value, then added together. The semantic side has a weight of 4 when whole resumes are read, and 1.1 when only their start is read, as in the benchmark table.
+**How a score is made.** DPR uses two BERT encoders, one for job descriptions and one for resumes, and compares their outputs with cosine similarity. BM25 builds its word statistics from the resumes in the request or pool, without capitals, punctuation and filler words. Each set of scores is divided by its own best value, then added together. The semantic side has a weight of 4 when whole resumes are read, and 1.1 when only their start is read, as in the benchmark table.
 
 **How the model is trained.** The encoders learn to place a job description close to its own resume and far from the other resumes in the batch. Batch size therefore changes the task itself: a batch of 16 gives each job description 15 wrong answers to learn from, and a batch of 8 gives only 7.
 
@@ -473,10 +491,10 @@ A ranking of five made-up resumes looks like this:
 ```text
 Rank  Score   Keyword   Semantic  Resume
 1     1.000   1.000     1.000     arjun_mehta_python_developer.txt
-2     0.856   0.775     0.876     brianna_kowalski_backend_engineer.txt
-3     0.828   0.583     0.889     carlos_quintanar_front_end_developer.txt
-4     0.752   0.567     0.798     edward_lindqvist_construction_project_manager.txt
-5     0.726   0.430     0.800     denise_whitfield_network_administrator.txt
+2     0.818   0.584     0.876     brianna_kowalski_backend_engineer.txt
+3     0.773   0.308     0.889     carlos_quintanar_front_end_developer.txt
+4     0.663   0.119     0.800     denise_whitfield_network_administrator.txt
+5     0.660   0.107     0.798     edward_lindqvist_construction_project_manager.txt
 ```
 
 <img src="https://capsule-render.vercel.app/api?type=rect&height=2&color=gradient&customColorList=F97316,FB923C" width="100%" alt="">
@@ -505,6 +523,8 @@ There is no fixed roadmap. These are the open gaps that the current limits point
 - ⚖️ Check the rankings for bias.
 - 🔐 Add a login and rate limits, which are needed before others can use the server.
 - 🔍 Show why a resume ranks high: the sentence that matched best, and the job requirements without a match.
+- 🔤 Match different forms of a word, such as "test" and "tests".
+- 📚 Find out whether the meaning score should weigh less in large pools, where keywords alone do as well.
 - 📏 Show an error range next to each benchmark percentage.
 - 👍 Collect "good match" and "not a match" feedback, with consent, as future test and training data.
 - 🌍 Read scanned PDFs and resumes in other languages.

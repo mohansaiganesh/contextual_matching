@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 import numpy as np
 
@@ -13,16 +13,26 @@ K1 = 1.5
 B = 0.75
 EPSILON = 0.25
 
+Split = Callable[[str], list[str]]
+
+
+def original_words(text: str) -> list[str]:
+    """Splits at single spaces, so it is case- and punctuation-sensitive.
+
+    Kept for the benchmark, because the published results were obtained with it. The app uses
+    ``words.plain_words``.
+    """
+    return text.split(" ")
+
 
 class KeywordIndex:
     """BM25 over a fixed set of documents: slow to build, fast to query.
 
-    Gives the same scores as ``rank_bm25.BM25Okapi``. Splitting on single spaces is case- and
-    punctuation-sensitive. It is kept because the published results and the hybrid weight were
-    obtained with it.
+    Gives the same scores as ``rank_bm25.BM25Okapi``. ``split`` turns a text into words.
     """
 
-    def __init__(self, documents: Sequence[str]) -> None:
+    def __init__(self, documents: Sequence[str], split: Split = original_words) -> None:
+        self._split = split
         self._add({}, [], [], documents)
 
     def extended(self, documents: Sequence[str]) -> KeywordIndex:
@@ -31,6 +41,7 @@ class KeywordIndex:
         This index stays usable: the shared vocabulary only gains words that it ignores.
         """
         index = object.__new__(KeywordIndex)
+        index._split = self._split
         index._add(self._vocabulary, [self._postings], [self._lengths], documents)
         return index
 
@@ -41,7 +52,7 @@ class KeywordIndex:
         first = sum(len(part) for part in lengths)
         words, positions, counts, sizes = [], [], [], []
         for position, document in enumerate(documents, start=first):
-            tokens = document.split(" ")
+            tokens = self._split(document)
             sizes.append(len(tokens))
             frequencies = Counter(tokens)
             words += [vocabulary.setdefault(word, len(vocabulary)) for word in frequencies]
@@ -72,13 +83,14 @@ class KeywordIndex:
         )
         rarity = by_count[document_counts]
         rarity = np.where(rarity < 0, EPSILON * (np.cumsum(rarity)[-1] / self._size), rarity)
-        length_norm = K1 * (1 - B + B * self._lengths / (self._lengths.sum() / total))
+        average = self._lengths.sum() / total or 1.0  # 0 when no document has a word
+        length_norm = K1 * (1 - B + B * self._lengths / average)
         self._weights = rarity[words] * (counts * (K1 + 1) / (counts + length_norm[positions]))
 
     def score(self, query: str) -> np.ndarray:
         """One score per document. A word that the query repeats counts every time."""
         scores = np.zeros(len(self._lengths))
-        for word in query.split(" "):
+        for word in self._split(query):
             number = self._vocabulary.get(word, self._size)
             if number < self._size:
                 part = slice(self._starts[number], self._starts[number + 1])
@@ -89,18 +101,22 @@ class KeywordIndex:
 class BM25Scorer:
     """Word statistics come only from the documents being ranked."""
 
+    def __init__(self, split: Split = original_words) -> None:
+        self._split = split
+
     def score(self, query: str, documents: Sequence[str]) -> np.ndarray:
-        return KeywordIndex(documents).score(query)
+        return KeywordIndex(documents, self._split).score(query)
 
 
 class CachedBM25Scorer:
     """Keeps the index of the last documents. For ranking one large pool many times."""
 
-    def __init__(self) -> None:
+    def __init__(self, split: Split = original_words) -> None:
+        self._split = split
         self._documents: Sequence[str] | None = None
         self._index: KeywordIndex | None = None
 
     def score(self, query: str, documents: Sequence[str]) -> np.ndarray:
         if documents is not self._documents:
-            self._documents, self._index = documents, KeywordIndex(documents)
+            self._documents, self._index = documents, KeywordIndex(documents, self._split)
         return self._index.score(query)

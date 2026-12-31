@@ -13,6 +13,7 @@ import numpy as np
 from .documents import clean_text
 from .retrieval.base import combine_parts
 from .retrieval.bm25 import KeywordIndex
+from .retrieval.words import plain_words
 from .store import IndexedResume, PoolNotFoundError, PoolStore
 
 # While resumes are being added, a pool in use is brought up to date at most this often.
@@ -34,9 +35,9 @@ class PoolIndex:
 
     @classmethod
     def build(cls, version: int, resumes: list[IndexedResume]) -> PoolIndex:
-        return cls(version, [], [], [], KeywordIndex([]), None, np.zeros(0, int)).extended(
-            version, resumes
-        )
+        return cls(
+            version, [], [], [], KeywordIndex([], plain_words), None, np.zeros(0, int)
+        ).extended(version, resumes)
 
     def extended(self, version: int, resumes: list[IndexedResume]) -> PoolIndex:
         vectors, starts = self.vectors, self.starts

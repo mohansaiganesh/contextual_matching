@@ -231,7 +231,7 @@ export function EmptyList({
             <dt>
               <Mark kind="keyword" /> Keywords
             </dt>
-            <dd>Finds the exact words of the job description in a resume.</dd>
+            <dd>Finds the words of the job description in a resume.</dd>
           </div>
           <div>
             <dt>

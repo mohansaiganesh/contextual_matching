@@ -30,7 +30,7 @@ jobs:
       # The real benchmark needs private data and weights, so it runs on the development machine.
       - name: Check keyword ranking on made-up data
         run: >
-          uv run --no-sync cmatch evaluate --methods bm25
+          uv run --no-sync cmatch evaluate --methods bm25 bm25-plain
           --data tests/data/made_up.json --check tests/data/made_up_baseline.json
 
   image:

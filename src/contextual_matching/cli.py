@@ -12,11 +12,16 @@ from pathlib import Path
 
 from . import config
 
+# The first seven are the default. "plain" is the keyword matching of the app, and "hybrid-app"
+# ranks like the app. The others keep the original keywords.
 EVALUATION_METHODS = (
     "bm25",
     "dpr-base",
     "dpr-ft",
     "hybrid",
+    "bm25-plain",
+    "hybrid-plain",
+    "hybrid-app",
     "dpr-ft-whole",
     "hybrid-whole",
     "minilm",
@@ -59,7 +64,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--methods",
         nargs="+",
         choices=EVALUATION_METHODS,
-        default=["bm25", "dpr-base", "dpr-ft", "hybrid"],
+        default=EVALUATION_METHODS[:7],
     )
     p.add_argument("--output", type=Path, help="also save the results as JSON")
     p.add_argument("--check", type=Path, help="fail if a method is worse than in this saved output")
@@ -205,10 +210,11 @@ class _ScorerFactory:
 
         if method == "hybrid":
             return HybridScorer(self._get("dpr-ft"), self._get("bm25"))
-        if method == "hybrid-whole":
-            return HybridScorer(
-                self._get("dpr-ft-whole"), self._get("bm25"), config.WHOLE_DENSE_WEIGHT
-            )
+        if method == "hybrid-plain":
+            return HybridScorer(self._get("dpr-ft"), self._get("bm25-plain"))
+        if method in ("hybrid-whole", "hybrid-app"):
+            keywords = self._get("bm25" if method == "hybrid-whole" else "bm25-plain")
+            return HybridScorer(self._get("dpr-ft-whole"), keywords, config.WHOLE_DENSE_WEIGHT)
         if method == "dpr-ft+minilm":
             return HybridScorer(self._get("dpr-ft"), self._get("minilm"))
         return self._get(method)
@@ -220,9 +226,12 @@ class _ScorerFactory:
 
     def _load(self, name: str):
         from .retrieval.bm25 import CachedBM25Scorer
+        from .retrieval.words import plain_words
 
         if name == "bm25":
             return CachedBM25Scorer()
+        if name == "bm25-plain":
+            return CachedBM25Scorer(plain_words)
         from .models.biencoder import BiEncoder, default_device, load_tokenizers
         from .retrieval.dense import CachedDenseScorer, DenseScorer, MiniLMScorer
 
