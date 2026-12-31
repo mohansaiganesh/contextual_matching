@@ -546,6 +546,7 @@ main,
   width: 100%;
   height: 32%;
   background: linear-gradient(var(--shadow), transparent);
+  opacity: var(--shadow-share, 1);
   transform: rotateX(90deg) skewX(20deg);
   pointer-events: none;
   transform-origin: top;
@@ -575,6 +576,7 @@ main,
 /* Job description */
 
 textarea,
+.pool-name,
 .number-field input {
   width: 100%;
   font: inherit;
@@ -593,17 +595,20 @@ textarea {
   resize: none;
 }
 
-textarea::placeholder {
+textarea::placeholder,
+.pool-name::placeholder {
   color: var(--muted-text);
   opacity: 1;
 }
 
 textarea:hover,
+.pool-name:hover,
 .number-field input:hover {
   border-color: var(--text);
 }
 
-textarea[aria-invalid='true'] {
+textarea[aria-invalid='true'],
+.pool-name[aria-invalid='true'] {
   border-color: var(--error);
 }
 
@@ -946,12 +951,111 @@ dd {
   gap: var(--space-2);
 }
 
+/* Saved pools */
+
+.saved {
+  margin-bottom: var(--space-8);
+}
+
+.saved .actions,
+.more,
+.pool-end,
+.progress {
+  margin-top: var(--space-4);
+}
+
+.pools {
+  margin-top: var(--space-4);
+  list-style: none;
+}
+
+.pools li {
+  position: relative;
+  padding: var(--space-3) var(--space-2);
+  margin-inline: calc(var(--space-2) * -1);
+  border-top: 1px solid var(--hairline);
+  transition: background-color var(--fast);
+}
+
+.pools li:last-child {
+  border-bottom: 1px solid var(--hairline);
+}
+
+.pools li:hover {
+  background: var(--raised);
+}
+
+.pool-name {
+  flex: 1 1 10rem;
+  min-width: 0;
+  height: var(--target);
+  padding: 0 var(--space-4);
+}
+
+.progress progress {
+  display: block;
+  width: 100%;
+  height: var(--space-2);
+  margin-bottom: var(--space-1);
+  overflow: hidden;
+  appearance: none;
+  background: var(--placeholder);
+  border: 0;
+  border-radius: var(--radius);
+}
+
+.progress progress::-webkit-progress-bar {
+  background: var(--placeholder);
+}
+
+.progress progress::-webkit-progress-value {
+  background: var(--primary);
+}
+
+.progress progress::-moz-progress-bar {
+  background: var(--primary);
+}
+
+.progress p,
+.more p {
+  font-size: var(--small);
+  font-variant-numeric: tabular-nums;
+}
+
+.more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+
+.failed {
+  margin-top: var(--space-4);
+  font-size: var(--small);
+}
+
+.failed summary {
+  min-height: var(--target);
+  align-content: center;
+  cursor: pointer;
+}
+
+.failed ul {
+  padding-left: var(--space-4);
+  overflow-wrap: anywhere;
+}
+
+.danger {
+  color: var(--error);
+  border-color: var(--error);
+}
+
 /* Narrow: the scale goes below the name. Wide: everything is on one line. */
 
 .resumes li,
 .column-names {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--target);
+  grid-template-columns: minmax(0, 1fr) var(--remove, var(--target));
   grid-template-areas: 'resume remove';
   align-items: center;
   column-gap: var(--space-3);
@@ -1010,10 +1114,17 @@ dd {
 
 .scored li,
 .column-names {
-  grid-template-columns: 1.5rem minmax(0, 1fr) auto var(--target);
+  grid-template-columns: var(--position, 1.5rem) minmax(0, 1fr) auto var(--remove, var(--target));
   grid-template-areas:
     'position resume score remove'
     '. scale scale .';
+}
+
+/* Resumes of a pool are deleted from their full view, and positions can have five digits. */
+.pooled li,
+.column-names:has(+ .pooled) {
+  --remove: 0rem;
+  --position: 2.75rem;
 }
 
 .column-names {
@@ -1165,7 +1276,10 @@ dd {
 
   .scored li,
   .column-names {
-    grid-template-columns: 1.5rem minmax(0, 1fr) 32% 5rem var(--target);
+    grid-template-columns: var(--position, 1.5rem) minmax(0, 1fr) 32% 5rem var(
+        --remove,
+        var(--target)
+      );
     grid-template-areas: 'position resume scale score remove';
   }
 
@@ -1235,8 +1349,10 @@ html:has(.view[open]) {
   overflow-wrap: anywhere;
 }
 
-.view-head .close {
+.view-actions {
+  display: flex;
   flex: none;
+  gap: var(--space-2);
 }
 
 .view-message {

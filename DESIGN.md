@@ -47,13 +47,13 @@ Use tokens only, never a color value inside a rule.
 | `--muted-text` | `#5c5c60` | `#a1a1a6` | Supporting text, icons that are not selected |
 | `--hairline` | `rgb(23 23 23 / 0.1)` | `rgb(237 237 237 / 0.1)` | Row lines, quiet borders |
 | `--control-border` | `#86868b` | `#707076` | Text fields, open list of options, selected option, score line |
-| `--placeholder` | `#e2e2e4` | `#2e2e31` | Bars shown while ranking |
+| `--placeholder` | `#e2e2e4` | `#2e2e31` | Bars shown while ranking, empty part of the progress bar |
 | `--primary` | `#171717` | `#ededed` | Main button |
 | `--primary-hover` | `#38383b` | `#ffffff` | Main button, hover |
 | `--primary-pressed` | `#4a4a4e` | `#d2d2d5` | Main button, pressed |
 | `--on-primary` | `#ffffff` | `#171717` | Text on the main button |
 | `--focus` | `var(--text)` | `var(--text)` | Focus ring, drop target |
-| `--error` | `#c62828` | `#f2a09b` | Error text and borders |
+| `--error` | `#c62828` | `#f2a09b` | Error text and borders, the button that deletes for good |
 | `--backdrop` | `rgb(23 23 23 / 0.4)` | `rgb(0 0 0 / 0.65)` | Dims the page behind the resume view |
 
 ### Glass
@@ -193,7 +193,10 @@ below it.
 - **The best sheet stands front right.** The others step back to the left, so the start of each name
   stays visible.
 - **Sheets show real content only.** TXT files show their first lines. PDF and DOCX files show their
-  name and type, because the browser cannot read their text. Do not fill sheets with sample text.
+  name and type, because the browser cannot read their text. In a saved pool every sheet shows its
+  first lines, which the server has read. Do not fill sheets with sample text.
+- **At most 50 sheets.** Of a larger list, the first 50 in the chosen order stand on the stage. The
+  more sheets, the lighter each shadow (`--shadow-share`), because crowded shadows add up.
 - **Files that cannot be ranked** are in the list with a reason, and not on the stage.
 - **The stage is `aria-hidden`.** Everything it shows or does must also be in the list. Clicking a sheet
   opens the resume, and so does clicking its row.
@@ -204,13 +207,17 @@ below it.
 
 | Component | Rules |
 | --- | --- |
-| Main button, `.primary` | One per view: Choose files, or Rank resumes |
+| Main button, `.primary` | One per view: Choose files, Rank resumes, Save resumes in a pool, or Add files in an empty pool |
 | Secondary button, `.secondary` | Everything else with a text label |
 | Options, `.segments` | Two or more choices where one is active, marked with `aria-pressed`, a raised surface and a border. Used for the order and the theme |
 | Number field, `NumberField` | A number to type or to pick from a list, where any number up to a limit is allowed. A number that is too high changes to the limit and says so. The open list is solid, because glass on glass does not blur |
 | Icon | 16px line icon with a 1.5 stroke in the text color. An icon without text needs `aria-label` and `title` |
 | Row | Position, name, details, scale, score, remove. Pointing at a row or focusing it lifts its sheet, and pointing at a sheet highlights its row. The file name is a button that covers the row and opens the resume, except for a file that is too large or of the wrong type |
 | Resume view, `ResumeView` | A modal `<dialog>` with one resume in full, on a solid surface because it is for reading. TXT and DOCX are text on paper. A PDF is in the browser's own viewer, or text if there is none. Closes with its button, Escape or a click outside. Rows do not slide while it is open, because they would be drawn in front of it |
+| Saved pools, `SavedPools` | A list of names that open a pool, and a field to make one. Says that resumes are stored, and until when |
+| Open pool, `PoolView` | Like the resume list, for thousands of resumes. Shows 50 rows and "Show 50 more". Only the first 50 rows slide. Rows have no remove button; a resume is deleted from its full view |
+| Progress, `.progress` | One bar for sending and reading, with the numbers below it. Ranking works before it is full |
+| Deleting for good, `.danger` | Two steps, because there is no undo. The first press asks, and the focus then starts on the choice that keeps things |
 | Undo bar, `.undo` | Appears after a removal and floats at the bottom on glass, so nothing else moves |
 | Error, `.error-box` and `.field-error` | Says what happened and what to do, next to where it happened |
 
@@ -225,6 +232,7 @@ not `disabled`, which would drop keyboard focus.
 - Errors give the next step: "Add a job description to rank against."
 - Scores have two decimals. They compare the resumes with each other, so never call them a
   percentage, a match rate or a grade
+- Say where resumes are: up to 50 are ranked without being stored, a pool is stored on the server
 - The notes on relative scores and on bias stay visible with every ranking
 
 ## Accessibility
@@ -248,6 +256,7 @@ not `disabled`, which would drop keyboard focus.
 - [ ] Only tokens for color, type, space, radius and motion
 - [ ] Checked in Light and Dark, and at about 390, 1100, 1440 and 2048px without sideways scrolling
 - [ ] Checked with 1, 5 and 50 resumes, long file names and a file that cannot be ranked
+- [ ] Checked with a saved pool: empty, while resumes are being read, and with thousands of them
 - [ ] Works with the keyboard, with reduced motion and with reduced transparency
 - [ ] The stage shows nothing that the list does not
 - [ ] New or changed tokens are in the tables above

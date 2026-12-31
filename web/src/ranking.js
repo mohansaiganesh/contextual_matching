@@ -27,7 +27,10 @@ export function buildRows(files, ranking, order) {
     .filter((row) => row.result)
     .sort((a, b) => b.result[order] - a.result[order])
     .map((row, index) => ({ ...row, position: index + 1 }))
-  return [...ranked, ...rows.filter((row) => !row.result).map((row) => ({ ...row, position: null }))]
+  return [
+    ...ranked,
+    ...rows.filter((row) => !row.result).map((row) => ({ ...row, position: null })),
+  ]
 }
 
 /** Messages that do not belong to a single row. */

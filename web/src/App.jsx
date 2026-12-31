@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { getHealth, rankResumes } from './api.js'
-import { fileProblem, MAX_FILES } from './files.js'
+import { fileProblem, MAX_FILES, mergeFiles } from './files.js'
 import ResumeList, { EmptyList } from './ResumeList.jsx'
 import { createSampleFiles, sampleJobDescription } from './samples.js'
 import { Mark } from './ScoreScale.jsx'
+import PoolView from './PoolView.jsx'
 import ThemeControl from './ThemeControl.jsx'
+import { usePool } from './usePool.js'
 
 const MAX_DESCRIPTION_CHARS = 20000
 // With fewer resumes, keyword matching cannot tell which words are distinctive.
@@ -27,16 +29,17 @@ function moveRows(change) {
 function hintFor({ status, usable }) {
   if (status.state === 'loading') return 'The first run also loads the model.'
   if (status.state === 'done') return ''
+  if (usable.length > MAX_FILES) {
+    return `Up to ${MAX_FILES} resumes are ranked without being stored. More are saved in a pool on the server, which is deleted after 30 days.`
+  }
   if (usable.length < MIN_KEYWORD_RESUMES) return 'Keyword matching needs at least three resumes.'
   return ''
 }
 
 /** What stops these files from being ranked, or null. */
 function filesProblem(usable) {
-  if (usable.length === 0) return 'None of these files can be ranked. Add a TXT, PDF or DOCX resume.'
-  if (usable.length > MAX_FILES) {
-    return `Only ${MAX_FILES} resumes can be ranked at a time. Remove ${usable.length - MAX_FILES} to continue.`
-  }
+  if (usable.length === 0)
+    return 'None of these files can be ranked. Add a TXT, PDF or DOCX resume.'
   return null
 }
 
@@ -68,6 +71,9 @@ export default function App() {
   const heading = useRef(null)
   const jobField = useRef(null)
 
+  const pool = usePool({ method: modelAvailable ? 'hybrid' : 'bm25', show: moveRows })
+  const { pool: openPool } = pool
+
   const checkHealth = () =>
     getHealth()
       .then((health) => {
@@ -95,14 +101,18 @@ export default function App() {
 
   const addFiles = (added) => {
     if (added.length === 0) return
+    if (openPool) {
+      pool.add(added)
+      return
+    }
     reset()
     setUndo(null)
-    setFiles((current) => {
-      const byName = new Map(current.map((file) => [file.name, file]))
-      added.forEach((file) => byName.set(file.name, file))
-      return [...byName.values()]
-    })
+    setFiles((current) => mergeFiles(current, added))
   }
+
+  // The listeners below stay the same, so they need the latest version.
+  const latestAddFiles = useRef(addFiles)
+  latestAddFiles.current = addFiles
 
   // The whole page accepts files: a near miss would otherwise open the file and lose the input.
   useEffect(() => {
@@ -119,7 +129,7 @@ export default function App() {
       if (!hasFiles(event)) return
       event.preventDefault()
       setDragging(false)
-      addFiles([...event.dataTransfer.files])
+      latestAddFiles.current([...event.dataTransfer.files])
     }
     window.addEventListener('dragover', over)
     window.addEventListener('dragleave', leave)
@@ -133,6 +143,7 @@ export default function App() {
 
   const changeJobDescription = (text) => {
     reset()
+    pool.clearRanking()
     setJobDescription(text)
     if (text.trim() !== '') setJobMissing(false)
     // Removed files can still come back, but their ranking was for the old description.
@@ -172,12 +183,44 @@ export default function App() {
 
   const usable = files.filter((file) => fileProblem(file) === null)
 
+  // After the next render, because the heading may only appear with it.
+  const [headingCalls, setHeadingCalls] = useState(0)
+  const focusHeading = () => setHeadingCalls((count) => count + 1)
+  useEffect(() => {
+    if (headingCalls > 0) heading.current?.focus({ preventScroll: true })
+  }, [headingCalls])
+
+  const savePool = async (name, resumes) => {
+    if (!(await pool.create(name, resumes))) return
+    reset()
+    setUndo(null)
+    setFiles([])
+    focusHeading()
+  }
+
   const submit = async (event) => {
-    event.preventDefault()
-    if (status.state === 'loading' || files.length === 0) return
+    event?.preventDefault()
+    if (
+      openPool
+        ? pool.ranking || openPool.ready === 0
+        : status.state === 'loading' || files.length === 0
+    )
+      return
+    if (!openPool && usable.length > MAX_FILES) {
+      savePool(
+        `Resumes of ${new Date().toLocaleDateString('en', { day: 'numeric', month: 'long' })}`,
+        usable,
+      )
+      return
+    }
     if (jobDescription.trim() === '') {
       setJobMissing(true)
       jobField.current.focus()
+      return
+    }
+    if (openPool) {
+      await pool.rank(jobDescription)
+      heading.current?.focus({ preventScroll: true })
       return
     }
     const problem = filesProblem(usable)
@@ -211,7 +254,12 @@ export default function App() {
     }
   }
 
-  const errorMessage = <ErrorMessage status={status} onRetry={checkHealth} />
+  const errorMessage = (
+    <ErrorMessage
+      status={pool.error ? { state: 'error', source: 'pool', message: pool.error } : status}
+      onRetry={checkHealth}
+    />
+  )
   const atLimit = jobDescription.length >= MAX_DESCRIPTION_CHARS
 
   return (
@@ -219,7 +267,9 @@ export default function App() {
       <header>
         <div className="bar">
           <h1>Contextual Matching</h1>
-          <p className="quiet">Rank resumes against a job description, by keywords and by meaning</p>
+          <p className="quiet">
+            Rank resumes against a job description, by keywords and by meaning
+          </p>
           <ThemeControl />
         </div>
       </header>
@@ -258,7 +308,7 @@ export default function App() {
           )}
         </div>
 
-        <main aria-busy={status.state === 'loading'}>
+        <main aria-busy={status.state === 'loading' || pool.ranking}>
           <div className={undo ? 'undo' : undefined}>
             <p role="status">{undo?.message}</p>
             {undo && (
@@ -267,12 +317,36 @@ export default function App() {
               </button>
             )}
           </div>
-          {files.length === 0 ? (
+          {openPool ? (
+            <PoolView
+              // Another pool starts without the open resume and questions of the last one.
+              key={openPool.id}
+              headingRef={heading}
+              state={pool}
+              error={errorMessage}
+              onRank={() => submit()}
+              onOrder={(nextOrder) => pool.rank(jobDescription, { nextOrder })}
+              onMore={() =>
+                pool.view.ranking
+                  ? pool.rank(jobDescription, { nextOrder: pool.order, more: true })
+                  : pool.showMore()
+              }
+              onDelete={async () => {
+                if (await pool.remove()) focusHeading()
+              }}
+              onResumeDeleted={focusHeading}
+            />
+          ) : files.length === 0 ? (
             <EmptyList
               headingRef={heading}
               error={errorMessage}
               onAdd={addFiles}
               onSamples={loadSamples}
+              pools={pool.pools}
+              onOpenPool={async (id) => {
+                if (await pool.open(id)) focusHeading()
+              }}
+              onCreatePool={(name) => savePool(name, [])}
             />
           ) : (
             <ResumeList

@@ -1,18 +1,26 @@
 import { useEffect, useState } from 'react'
 import FileName from './FileName.jsx'
-import { isText } from './files.js'
+import { readStoredText } from './api.js'
+import { isStored, isText, keyOf } from './files.js'
 import { placeSheets, RULE } from './stage.js'
 
 // About one printed page.
 const EXCERPT_BYTES = 2400
 
-/** The first lines of a TXT file. The browser cannot read the text of a PDF or DOCX file. */
+/**
+ * The first lines of a resume. The browser cannot read the text of a PDF or DOCX file, but the
+ * server knows the text of everything in a saved pool.
+ */
 function useExcerpt(file) {
   const [excerpt, setExcerpt] = useState('')
   useEffect(() => {
     let current = true
     setExcerpt('')
-    if (isText(file)) {
+    if (isStored(file)) {
+      readStoredText(file)
+        .then((text) => current && setExcerpt(text.slice(0, EXCERPT_BYTES).trim()))
+        .catch(() => {})
+    } else if (isText(file)) {
       file
         .slice(0, EXCERPT_BYTES)
         .text()
@@ -23,7 +31,7 @@ function useExcerpt(file) {
     return () => {
       current = false
     }
-  }, [file])
+  }, [isStored(file) ? file.id : file])
   return excerpt
 }
 
@@ -33,7 +41,7 @@ function Sheet({ file, place, position, front, active, onActive, onOpen }) {
     <div
       className={`sheet${front ? ' front' : ''}${active ? ' active' : ''}`}
       style={{ '--across': place.across, '--size': place.size }}
-      onMouseEnter={() => onActive(file.name)}
+      onMouseEnter={() => onActive(keyOf(file))}
       onMouseLeave={() => onActive(null)}
       onClick={() => onOpen(file)}
     >
@@ -45,7 +53,9 @@ function Sheet({ file, place, position, front, active, onActive, onOpen }) {
             <FileName name={file.name} />
           </span>
         </p>
-        <p className="paper-text">{isText(file) ? excerpt : file.name.split('.').pop().toUpperCase()}</p>
+        <p className="paper-text">
+          {isStored(file) || isText(file) ? excerpt : file.name.split('.').pop().toUpperCase()}
+        </p>
       </div>
     </div>
   )
@@ -96,23 +106,24 @@ export default function Stage({ files, rows, order, ranked, active, onActive, on
   const places = placeSheets(rows, order)
   // The best sheet, or the last one before a ranking.
   const front = rows.at(ranked ? 0 : -1)?.file
-  const positions = new Map(rows.map(({ file, position }) => [file.name, position]))
+  const positions = new Map(rows.map(({ file, position }) => [keyOf(file), position]))
   return (
     <div className="stage" aria-hidden="true">
       <Floor numbered={ranked} />
       {ranked && <p className="stage-caption">Closer means a higher score</p>}
-      <div className="scene">
+      {/* Shadows of crowded sheets add up, so each one gets lighter. */}
+      <div className="scene" style={{ '--shadow-share': Math.min(1, 8 / rows.length) }}>
         {/* In the order of `files`: moving an element would cut off its transition. */}
         {files
-          .filter((file) => places.has(file.name))
+          .filter((file) => places.has(keyOf(file)))
           .map((file) => (
             <Sheet
-              key={file.name}
+              key={keyOf(file)}
               file={file}
-              place={places.get(file.name)}
-              position={positions.get(file.name)}
+              place={places.get(keyOf(file))}
+              position={positions.get(keyOf(file))}
               front={file === front}
-              active={active === file.name}
+              active={active === keyOf(file)}
               onActive={onActive}
               onOpen={onOpen}
             />

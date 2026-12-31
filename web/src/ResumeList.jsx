@@ -1,19 +1,23 @@
 import { useRef, useState } from 'react'
 import Cross from './Cross.jsx'
 import FileName from './FileName.jsx'
-import { ACCEPTED, fileProblem, formatSize, MAX_FILE_MB, MAX_FILES } from './files.js'
+import { ACCEPTED, fileProblem, formatSize, keyOf, MAX_FILE_MB, MAX_FILES } from './files.js'
 import NumberField from './NumberField.jsx'
 import { buildRows, generalNotices, ORDERS } from './ranking.js'
 import ResumeView from './ResumeView.jsx'
+import SavedPools from './SavedPools.jsx'
 import { MAX_SAMPLES, SAMPLE_COUNTS } from './samples.js'
 import ScoreScale, { Mark } from './ScoreScale.jsx'
 import Stage, { EmptyStage } from './Stage.jsx'
 
 const MARKS = { keyword_score: 'keyword', semantic_score: 'meaning' }
 
-const count = (number) => `${number} ${number === 1 ? 'resume' : 'resumes'}`
+// More rows than this are shown on request.
+const PAGE = 50
 
-function FileButton({ className, children, onAdd }) {
+const count = (number) => `${number.toLocaleString('en')} ${number === 1 ? 'resume' : 'resumes'}`
+
+export function FileButton({ className, children, onAdd }) {
   const input = useRef(null)
   return (
     <>
@@ -46,7 +50,17 @@ function Value({ kind, label, value }) {
   )
 }
 
-function Row({ row, order, ranked, loading, active, transitionName, onActive, onOpen, onRemove }) {
+export function Row({
+  row,
+  order,
+  ranked,
+  loading,
+  active,
+  transitionName,
+  onActive,
+  onOpen,
+  onRemove,
+}) {
   const { file, result, position, skipped } = row
   const problem = skipped ?? fileProblem(file)
   const waiting = loading && !problem
@@ -54,9 +68,9 @@ function Row({ row, order, ranked, loading, active, transitionName, onActive, on
     <li
       className={active ? 'active' : undefined}
       style={{ viewTransitionName: transitionName }}
-      onMouseEnter={() => onActive(file.name)}
+      onMouseEnter={() => onActive(keyOf(file))}
       onMouseLeave={() => onActive(null)}
-      onFocus={() => onActive(file.name)}
+      onFocus={() => onActive(keyOf(file))}
       onBlur={() => onActive(null)}
     >
       <span className="position">{waiting ? <span className="placeholder" /> : position}</span>
@@ -109,20 +123,22 @@ function Row({ row, order, ranked, loading, active, transitionName, onActive, on
           </span>
         </>
       )}
-      <button
-        type="button"
-        className="remove"
-        aria-label={`Remove ${file.name}`}
-        title="Remove"
-        onClick={() => onRemove(file.name)}
-      >
-        <Cross />
-      </button>
+      {onRemove && (
+        <button
+          type="button"
+          className="remove"
+          aria-label={`Remove ${file.name}`}
+          title="Remove"
+          onClick={() => onRemove(file.name)}
+        >
+          <Cross />
+        </button>
+      )}
     </li>
   )
 }
 
-function OrderControl({ order, onOrder }) {
+export function OrderControl({ order, onOrder }) {
   return (
     <div className="orders" role="group" aria-labelledby="order-label">
       <span id="order-label">Order by</span>
@@ -138,7 +154,42 @@ function OrderControl({ order, onOrder }) {
   )
 }
 
-export function EmptyList({ headingRef, error, onAdd, onSamples }) {
+export function ColumnNames({ method, order }) {
+  return (
+    <div className="column-names" aria-hidden="true">
+      <span className="name-resume">Resume</span>
+      <span className="name-scale">
+        <span>0</span>
+        <span>1</span>
+      </span>
+      <span className="name-score">
+        {method === 'bm25' ? 'Keywords' : ORDERS.find(({ id }) => id === order).name}
+      </span>
+    </div>
+  )
+}
+
+export function Footnote() {
+  return (
+    <div className="footnote">
+      <p>
+        Scores compare these resumes with each other: the best one gets 1.00. They are not a
+        percentage match, and adding or removing a resume can change them.
+      </p>
+      <p>This has not been checked for bias. Do not use it to make hiring decisions.</p>
+    </div>
+  )
+}
+
+export function EmptyList({
+  headingRef,
+  error,
+  onAdd,
+  onSamples,
+  pools,
+  onOpenPool,
+  onCreatePool,
+}) {
   const [sampleCount, setSampleCount] = useState(SAMPLE_COUNTS[0])
   return (
     <>
@@ -147,7 +198,8 @@ export function EmptyList({ headingRef, error, onAdd, onSamples }) {
           Drop resumes here
         </h2>
         <p className="quiet">
-          TXT, PDF or DOCX, up to {MAX_FILES} files of {MAX_FILE_MB} MB each
+          TXT, PDF or DOCX, up to {MAX_FILE_MB} MB each. Up to {MAX_FILES} are ranked without being
+          stored.
         </p>
         {error}
         <div className="actions">
@@ -172,25 +224,31 @@ export function EmptyList({ headingRef, error, onAdd, onSamples }) {
         )}
       </div>
       <EmptyStage />
-      <dl className="list-body">
-        <div>
-          <dt>
-            <Mark kind="keyword" /> Keywords
-          </dt>
-          <dd>Finds the exact words of the job description in a resume.</dd>
-        </div>
-        <div>
-          <dt>
-            <Mark kind="meaning" /> Meaning
-          </dt>
-          <dd>Finds similar experience described in other words, using a fine-tuned DPR model.</dd>
-        </div>
-      </dl>
+      <div className="list-body">
+        <SavedPools pools={pools} onOpen={onOpenPool} onCreate={onCreatePool} />
+        <dl>
+          <div>
+            <dt>
+              <Mark kind="keyword" /> Keywords
+            </dt>
+            <dd>Finds the exact words of the job description in a resume.</dd>
+          </div>
+          <div>
+            <dt>
+              <Mark kind="meaning" /> Meaning
+            </dt>
+            <dd>
+              Finds similar experience described in other words, using a fine-tuned DPR model.
+            </dd>
+          </div>
+        </dl>
+      </div>
     </>
   )
 }
 
 function rankLabel({ loading, failed, usableCount }) {
+  if (usableCount > MAX_FILES) return `Save ${count(usableCount)} in a pool`
   if (loading) return 'Ranking…'
   if (failed) return 'Try again'
   return usableCount === 0 ? 'Rank resumes' : `Rank ${count(usableCount)}`
@@ -215,11 +273,10 @@ export default function ResumeList({
   const [active, setActive] = useState(null)
   // The file that is open in full.
   const [viewed, setViewed] = useState(null)
+  const [shown, setShown] = useState(PAGE)
   const rows = buildRows(files, ranking, order)
   const onStage = rows.filter((row) => (ranking ? row.result : fileProblem(row.file) === null))
   const notices = ranking ? generalNotices(files, ranking) : []
-  const scoreName =
-    ranking?.method === 'bm25' ? 'Keywords' : ORDERS.find(({ id }) => id === order).name
   return (
     <>
       <div className="list-top">
@@ -261,7 +318,7 @@ export default function ResumeList({
 
       <Stage
         files={files}
-        rows={onStage}
+        rows={onStage.slice(0, MAX_FILES)}
         order={order}
         ranked={ranking !== null}
         active={active}
@@ -276,18 +333,9 @@ export default function ResumeList({
           </p>
         ))}
 
-        {(ranking || loading) && (
-          <div className="column-names" aria-hidden="true">
-            <span className="name-resume">Resume</span>
-            <span className="name-scale">
-              <span>0</span>
-              <span>1</span>
-            </span>
-            <span className="name-score">{scoreName}</span>
-          </div>
-        )}
+        {(ranking || loading) && <ColumnNames method={ranking?.method} order={order} />}
         <ol className={ranking || loading ? 'resumes scored' : 'resumes'}>
-          {rows.map((row) => (
+          {rows.slice(0, shown).map((row) => (
             <Row
               key={row.file.name}
               row={row}
@@ -305,16 +353,18 @@ export default function ResumeList({
             />
           ))}
         </ol>
-
-        {ranking && (
-          <div className="footnote">
-            <p>
-              Scores compare these resumes with each other: the best one gets 1.00. They are not a
-              percentage match, and adding or removing a resume can change them.
+        {rows.length > shown && (
+          <div className="more">
+            <button type="button" className="secondary" onClick={() => setShown(shown + PAGE)}>
+              Show {PAGE} more
+            </button>
+            <p className="quiet">
+              {shown} of {count(rows.length)} shown
             </p>
-            <p>This has not been checked for bias. Do not use it to make hiring decisions.</p>
           </div>
         )}
+
+        {ranking && <Footnote />}
       </div>
 
       {viewed && <ResumeView file={viewed} onClose={() => setViewed(null)} />}

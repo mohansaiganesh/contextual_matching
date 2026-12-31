@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { readText } from './api.js'
+import { readStoredFile, readStoredText, readText } from './api.js'
 import Cross from './Cross.jsx'
 import FileName from './FileName.jsx'
-import { isPdf, isText } from './files.js'
+import { isPdf, isStored, isText } from './files.js'
 
 const LOADING = { state: 'loading' }
 
@@ -12,16 +12,16 @@ function ResumeText({ file }) {
     const controller = new AbortController()
     const { signal } = controller
     setContent(LOADING)
-    const reading = isText(file)
-      ? file.text().catch(() => {
-          throw new Error(`${file.name}: the file could not be read. Add it again.`)
-        })
-      : readText(file, signal)
+    const reading = isStored(file)
+      ? readStoredText(file, signal)
+      : isText(file)
+        ? file.text().catch(() => {
+            throw new Error(`${file.name}: the file could not be read. Add it again.`)
+          })
+        : readText(file, signal)
     reading
       .then((text) => !signal.aborted && setContent({ state: 'done', text: text.trim() }))
-      .catch(
-        (error) => !signal.aborted && setContent({ state: 'error', message: error.message }),
-      )
+      .catch((error) => !signal.aborted && setContent({ state: 'error', message: error.message }))
     return () => controller.abort()
   }, [file])
 
@@ -49,23 +49,76 @@ function ResumeText({ file }) {
 
 function PdfPages({ file }) {
   const [url, setUrl] = useState(null)
+  const [error, setError] = useState(null)
   useEffect(() => {
-    // Always typed as a PDF, so a renamed web page cannot run here.
-    const created = URL.createObjectURL(new Blob([file], { type: 'application/pdf' }))
-    setUrl(created)
-    return () => URL.revokeObjectURL(created)
+    const controller = new AbortController()
+    let created = null
+    const loading = isStored(file) ? readStoredFile(file, controller.signal) : Promise.resolve(file)
+    loading
+      .then((content) => {
+        if (controller.signal.aborted) return
+        // Always typed as a PDF, so a renamed web page cannot run here.
+        created = URL.createObjectURL(new Blob([content], { type: 'application/pdf' }))
+        setUrl(created)
+      })
+      .catch((problem) => !controller.signal.aborted && setError(problem.message))
+    return () => {
+      controller.abort()
+      if (created) URL.revokeObjectURL(created)
+    }
   }, [file])
+  if (error) {
+    return (
+      <p className="view-message field-error" role="alert">
+        {error}
+      </p>
+    )
+  }
   return url && <iframe src={url} title={file.name} />
 }
 
+/** Asks once more, because a resume that is deleted from a pool does not come back. */
+function DeleteButton({ onDelete }) {
+  const [state, setState] = useState('idle')
+  const press = () => {
+    if (state === 'deleting') return
+    if (state === 'idle' || state === 'failed') {
+      setState('asking')
+      return
+    }
+    setState('deleting')
+    onDelete().catch(() => setState('failed'))
+  }
+  const labels = {
+    idle: 'Delete',
+    asking: 'Delete for good',
+    deleting: 'Deleting…',
+    failed: 'Not deleted. Try again',
+  }
+  return (
+    <button
+      type="button"
+      className={state === 'asking' ? 'secondary danger' : 'secondary'}
+      aria-disabled={state === 'deleting'}
+      onClick={press}
+    >
+      {labels[state]}
+    </button>
+  )
+}
+
 /** One resume in full. A PDF keeps its layout if the browser can show it; the rest is text. */
-export default function ResumeView({ file, onClose }) {
+export default function ResumeView({ file, onClose, onDelete }) {
   const dialog = useRef(null)
+  const close = useRef(null)
   const title = useId()
   const pages = isPdf(file) && navigator.pdfViewerEnabled
 
   useEffect(() => {
-    if (!dialog.current.open) dialog.current.showModal()
+    if (dialog.current.open) return
+    dialog.current.showModal()
+    // It would otherwise start on Delete.
+    close.current.focus()
   }, [])
 
   return (
@@ -81,15 +134,19 @@ export default function ResumeView({ file, onClose }) {
         <h2 id={title}>
           <FileName name={file.name} />
         </h2>
-        <button
-          type="button"
-          className="close"
-          aria-label="Close"
-          title="Close"
-          onClick={() => dialog.current.close()}
-        >
-          <Cross />
-        </button>
+        <div className="view-actions">
+          {onDelete && <DeleteButton onDelete={onDelete} />}
+          <button
+            ref={close}
+            type="button"
+            className="close"
+            aria-label="Close"
+            title="Close"
+            onClick={() => dialog.current.close()}
+          >
+            <Cross />
+          </button>
+        </div>
       </div>
       {pages ? <PdfPages file={file} /> : <ResumeText file={file} />}
     </dialog>
