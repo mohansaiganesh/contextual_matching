@@ -168,6 +168,8 @@ def test_work_continues_after_a_restart(make_service):
     second = make_service()
     second.start()
     wait_until(lambda: second.pool(pool_id).ready == 4)
+    # The pool in memory is replaced a moment after the last resume is saved.
+    wait_until(lambda: len(second._indexes.get(pool_id, second.model_id())) == 4)
     assert second.rank_pool(pool_id, JOB).total == 4
 
 
