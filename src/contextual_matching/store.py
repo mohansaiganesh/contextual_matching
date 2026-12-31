@@ -145,7 +145,9 @@ class PoolStore:
 
     def create_pool(self, name: str, days: float | None) -> str:
         """``days`` until the pool is deleted, or None to keep it."""
-        pool_id = secrets.token_urlsafe(12)
+        # The command line would take an ID that starts with "-" for an option.
+        while (pool_id := secrets.token_urlsafe(12)).startswith("-"):
+            pass
         now = time.time()
         with self._connection(write=True) as db:
             db.execute(

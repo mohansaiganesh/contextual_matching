@@ -248,6 +248,14 @@ def test_deleting_and_expiring_leave_nothing_behind(tmp_path):
     store.close()
 
 
+def test_a_pool_id_never_looks_like_an_option(tmp_path, monkeypatch):
+    ids = iter(["-first", "-second", "third"])
+    monkeypatch.setattr("contextual_matching.store.secrets.token_urlsafe", lambda _: next(ids))
+    store = PoolStore(tmp_path / "pools.db")
+    assert store.create_pool("Pool", 1) == "third"
+    store.close()
+
+
 def test_a_database_of_another_version_is_refused(tmp_path):
     path = tmp_path / "pools.db"
     with sqlite3.connect(path) as db:
