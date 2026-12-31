@@ -142,16 +142,15 @@ def create_app(
     def explain(
         job_description: Annotated[str, Form()], file: Annotated[UploadFile, File()]
     ) -> dict:
-        """The text of one resume, with the passages marked that raise its meaning score."""
+        """See ``RankingService.explain``."""
         _check_description(job_description)
         return passages(job_description, read_file(file))
 
     def passages(job_description: str, text: str) -> dict:
         try:
-            found = service.explain(job_description, text)
+            return asdict(service.explain(job_description, text))
         except ValueError as error:
             raise HTTPException(422, str(error)) from error
-        return {"passages": [asdict(passage) for passage in found]}
 
     @app.get("/api/pools")
     def pools() -> list[dict]:

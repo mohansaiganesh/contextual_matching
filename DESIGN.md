@@ -86,10 +86,10 @@ decoration. The shape repeats what the color says, so use the `Mark` component a
 | `--floor-near` | `#f3f3f3` | `#242426` | Floor at the front |
 | `--rule` | `#a9a9ad` | `#4b4b50` | Lines of the distance rule |
 | `--rule-text` | `#58585c` | `#a1a1a6` | Its numbers and the caption |
-| `--paper` | `#fffefa` | `#efe9de` | Sheets, text in the resume view |
-| `--ink` | `#1f1b16` | `#1f1b16` | File name on a sheet, text in the resume view |
-| `--muted-ink` | `#5e554a` | `#5e554a` | Resume text on a sheet |
-| `--paper-edge` | `rgb(31 27 22 / 0.22)` | `rgb(31 27 22 / 0.22)` | Edge that keeps crowded sheets apart |
+| `--paper` | `#fffefa` | `#efe9de` | Sheets, text in the resume view, numbers of its sentences |
+| `--ink` | `#1f1b16` | `#1f1b16` | File name on a sheet, text in the resume view, outline of a selected mark, focus ring on paper |
+| `--muted-ink` | `#5e554a` | `#5e554a` | Resume text on a sheet, the two headings in the resume view |
+| `--paper-edge` | `rgb(31 27 22 / 0.22)` | `rgb(31 27 22 / 0.22)` | Edge that keeps crowded sheets apart, line between the job description and the resume |
 | `--keyword-mark` | `#ffe3ab` | `#f5cf8a` | Behind a matching keyword in the resume view |
 | `--keyword-line` | `#a85805` | `#a85805` | Line under it |
 | `--meaning-mark` | `#d3e1ff` | `#bdd0f2` | Behind a sentence that raises the meaning score |
@@ -100,12 +100,12 @@ Warm colors belong to paper. The interface around it stays neutral grey.
 
 ## Type
 
-Instrument Sans for the interface. Newsreader only on paper: the sheets and the text in
+Instrument Sans for the interface. Newsreader only on paper: the sheets and the two texts in
 the resume view.
 
 | Token | Value | Use |
 | --- | --- | --- |
-| `--caption` | `0.75rem` | Numbers of the distance rule |
+| `--caption` | `0.75rem` | Numbers of the distance rule and of matching sentences |
 | `--small` | `0.875rem` | Details in a row, column names, options, notes |
 | `--body` | `1rem` | Text, buttons, file names, page name |
 | `--figure` | `1.25rem` | Score of a row |
@@ -218,7 +218,8 @@ below it.
 | Icon | 16px line icon with a 1.5 stroke in the text color. An icon without text needs `aria-label` and `title` |
 | Row | Position, name, details, scale, score, remove. Pointing at a row or focusing it lifts its sheet, and pointing at a sheet highlights its row. The file name is a button that covers the row and opens the resume, except for a file that is too large or of the wrong type |
 | Resume view, `ResumeView` | A modal `<dialog>` with one resume in full, on a solid surface because it is for reading. TXT and DOCX are text on paper. A PDF is in the browser's own viewer, or text if there is none. Closes with its button, Escape or a click outside. Rows do not slide while it is open, because they would be drawn in front of it |
-| Reasons, `Reason` and `MarkedText` | Only after a ranking, in the resume view. One line per score: a button that shows or hides its marks, and what the score comes from. Keywords have an amber tint and a line, sentences a blue tint without one, so the two differ without color. Amber appears at once; blue follows when the server has found it, and nothing moves. A ranked PDF opens as marked text, and "Original" shows its pages |
+| Reasons, `Reason` and `MarkedText` | Only after a ranking, in the resume view. One line per score: a button that shows or hides its marks, and what the score comes from. Keywords have an amber tint and a line, sentences a blue tint without one, so the two differ without color. Amber appears at once; blue and its numbers follow when the server has found them. A ranked PDF opens as marked text, and "Original" shows its pages |
+| Comparison, in `ResumeView` | After a ranking, the job description is on paper too, left of the resume from 60rem and in a strip above it below that. The window is as wide as the page, at most 104rem, with two equal columns and lines of at most 75ch. "Original" keeps that width, so switching does not move the buttons. Both have the same marks. A number, ink on paper reversed, joins the sentences that belong together, so pairs show without pressing. Pressing a mark outlines it on both sides and scrolls the other one; pressing again clears it. The outline is ink and not a new color. Marks in the job description are also reached with the Tab key, each word once. They are part of a text, so they are smaller than `--target` |
 | Saved pools, `SavedPools` | A list of names that open a pool, and a field to make one. Says that resumes are stored, and until when |
 | Open pool, `PoolView` | Like the resume list, for thousands of resumes. Shows 50 rows and "Show 50 more". Only the first 50 rows slide. Rows have no remove button; a resume is deleted from its full view |
 | Progress, `.progress` | One bar for sending and reading, with the numbers below it. Ranking works before it is full |

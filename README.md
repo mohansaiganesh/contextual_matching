@@ -200,7 +200,7 @@ Without a GPU, 20 users rank a small pool in about 1.2 seconds, but adding takes
 
 - ✅ **Combined ranking:** keyword and meaning scores are merged into one order, and each resume shows both parts.
 - ✅ **Saved pools:** add up to 20,000 resumes once and rank them as often as you like. You can rank while resumes are still being added, and adding continues after a restart.
-- ✅ **Shows why a resume ranks where it does:** open a ranked resume to see the matching keywords in amber and the sentences that raise the meaning score most in blue.
+- ✅ **Shows why a resume ranks where it does:** open a ranked resume to see it beside the job description, with the matching keywords in amber on both sides and the sentences that raise the meaning score most in blue. Press a word or a numbered sentence to find its partner.
 - ✅ **Several users at once:** one worker owns the model and serves rankings before new resumes. When too many people wait, the server says so instead of slowing down for everyone.
 - ✅ **Says when nobody fits:** if even the best resume is far from the field of the job, a notice says so. It needs a job description of at least 50 words, and it cannot tell a wrong IT role from the right one.
 - ✅ **Three ways to sort:** in the web page, reorder a finished ranking by Combined, Keywords or Meaning without running it again.
@@ -381,6 +381,7 @@ While working on the page, run `cmatch serve` and `npm run dev` side by side ins
 | `pytest` | Run the tests; no GPU, network or model needed |
 | `ruff check .` | Lint the Python code |
 | `python scripts/loadtest.py` | Measure a running server with made-up resumes |
+| `python scripts/check_links.py` | Measure the links between job and resume sentences |
 | `uv lock` | Update the versions that CI and Docker install |
 
 <img src="https://capsule-render.vercel.app/api?type=rect&height=2&color=gradient&customColorList=F97316,FB923C" width="100%" alt="">
@@ -409,7 +410,7 @@ contextual_matching
 ┃ ┣ 📜 service.py                # ranking shared by the command line and the API
 ┃ ┣ 📜 store.py                  # saved pools in SQLite
 ┃ ┗ 📜 worker.py                 # the one thread that uses the model
-┣ 📂 scripts                     # load test
+┣ 📂 scripts                     # load test, check of the sentence links
 ┣ 📂 tests                       # Pytest suite and a made-up benchmark for CI
 ┣ 📂 web                         # React page (Vite)
 ┃ ┣ 📂 src
@@ -459,12 +460,24 @@ contextual_matching
 
 ### Why a resume ranks there
 
-A resume that is opened after a ranking is marked in two colors. The two buttons above the text hide or show each of them.
+A resume that is opened after a ranking stands beside the job description, and both are marked in two colors. The two buttons above the texts hide or show each of them.
 
-- **Amber words** are in the job description too. Capitals and punctuation do not matter, but "test" does not match "tests". Filler words such as "and" do not count. The line above the text names the strongest words.
+- **Amber words** are in the job description too. Capitals and punctuation do not matter, but "test" does not match "tests". Filler words such as "and" do not count. The line above the texts names the strongest words. Press a word to outline it in both texts and scroll to it.
 - **Blue sentences** raise the meaning score most, the darker ones more. The model reads a resume as a whole and does not match single words, so this is an estimate: up to 256 versions of the resume, each without some of its sentences, are compared with the job description. It takes one to three seconds on a GPU, and up to about 15 without one.
+- **Numbers** link each blue sentence to the job sentence that the fine-tuned model finds closest. Sentences after the first 512 tokens of the job description get none, because the model does not read them.
 
 The blue can fall on a name or a contact line. The model does react to those, which is one more reason not to use the scores for hiring decisions. On 17 made-up resumes, removing the blue sentences lowered the similarity by 0.028 on average, and removing random sentences of the same length changed it by 0.001.
+
+**Read the numbers critically.** `python scripts/check_links.py` tests them with 27 made-up sentence pairs from three jobs:
+
+| Model | Right job sentence |
+| --- | --- |
+| Guessing | 2 to 3 of 27 |
+| DPR base | 13 of 27 |
+| DPR fine-tuned, used for the numbers | 13 of 27 |
+| MiniLM | 19 of 27 |
+
+This says little about the ranking. The model was trained to compare whole texts, and there fine-tuning helps a lot: it finds 325 instead of 243 of 500 relevant resumes. MiniLM is better at single sentences, but the numbers are meant to show what the ranking model does.
 
 A PDF opens as marked text, and **Original** shows its pages.
 

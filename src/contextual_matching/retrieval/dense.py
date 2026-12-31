@@ -83,6 +83,13 @@ class DenseScorer:
         real = [[span for span in part if span[1] > span[0]] for part in parts]
         return [(part[0][0], part[-1][1]) if part else (0, 0) for part in real]
 
+    def query_end(self, text: str) -> int:
+        """Up to which character of a job description the model reads."""
+        offsets = self.question_tokenizer(
+            text, max_length=MAX_LENGTH, truncation=True, return_offsets_mapping=True
+        )["offset_mapping"]
+        return max(end for _, end in offsets)
+
     @torch.inference_mode()
     def _embed(self, encoder, tokenizer, token_ids: list[list[int]]) -> np.ndarray:
         self.model.eval()

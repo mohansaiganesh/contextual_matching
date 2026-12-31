@@ -32,14 +32,15 @@ const BUSY_WAIT_MS = 2000
 const BUSY_TRIES = 5
 
 /**
- * The text of a ranked resume in passages, each with how strongly it raises the meaning score: 0, 1
- * or 2. The server explains few resumes at a time, so this waits for its turn.
+ * A ranked resume as `{ job, passages }`. `job` is the job description in passages. Those of the
+ * resume have a `strength` of 0, 1 or 2, by how much they raise the meaning score, and the position
+ * in `job` of the closest one as `match`, or null. The server explains few resumes at a time, so
+ * this waits for its turn.
  */
 export async function explainResume(file, jobDescription, signal) {
   for (let attempt = 1; ; attempt += 1) {
     try {
-      const { passages } = await request(...explainRequest(file, jobDescription, signal))
-      return passages
+      return await request(...explainRequest(file, jobDescription, signal))
     } catch (error) {
       if (error.status !== 503 || attempt === BUSY_TRIES) throw error
       await new Promise((resolve) => setTimeout(resolve, BUSY_WAIT_MS))

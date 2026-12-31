@@ -8,6 +8,8 @@ from contextual_matching import api, service
 from contextual_matching.retrieval import explain
 from contextual_matching.retrieval.bm25 import KeywordIndex
 from contextual_matching.retrieval.explain import (
+    can_match,
+    closest,
     matched_words,
     passage_effects,
     split_passages,
@@ -27,6 +29,11 @@ We need Python and Django experience
 Sells flowers at the market!  Drives a van.
 """
 PLANTED = "We need Python and Django experience"
+LONG_JOB = """Python duties:
+Plan the budget of a hotel. Django and Python experience need.
+
+Sweep floors.
+"""
 
 # Keywords
 
@@ -122,11 +129,11 @@ def test_a_slow_computer_compares_fewer_versions(monkeypatch):
 def test_the_service_marks_the_matching_line_once(make_service):  # noqa: F811
     embedder = WordEmbedder()
     ranker = make_service(embedder=embedder)
-    passages = ranker.explain(JOB, RESUME)
+    passages = ranker.explain(JOB, RESUME).passages
     assert "".join(p.text for p in passages) == RESUME
     assert max(passages, key=lambda p: p.strength).text.strip() == PLANTED
     compared = len(embedder.embedded)
-    assert ranker.explain(JOB, RESUME) == passages
+    assert ranker.explain(JOB, RESUME).passages == passages
     assert len(embedder.embedded) == compared
     # Nothing of the text is kept.
     assert "Sam" not in repr(ranker._explained)
@@ -140,7 +147,7 @@ def test_only_the_first_and_the_best_part_are_examined(make_service):  # noqa: F
     text = "".join(part[: size - 1] + "\n" for part in parts)
     embedder = PartEmbedder()
     ranker = make_service(embedder=embedder)
-    passages = ranker.explain("Python Django need", text)
+    passages = ranker.explain("Python Django need", text).passages
     assert "".join(p.text for p in passages) == text
     assert embedder.embedded[0] == text
     versions = " ".join(embedder.embedded[1:])
@@ -150,9 +157,50 @@ def test_only_the_first_and_the_best_part_are_examined(make_service):  # noqa: F
 
 
 def test_without_the_model_nothing_is_marked(make_service, tmp_path):  # noqa: F811
-    passages = make_service(model=tmp_path / "nothing").explain(JOB, RESUME)
+    passages = make_service(model=tmp_path / "nothing").explain(JOB, RESUME).passages
     assert "".join(p.text for p in passages) == RESUME
-    assert not any(p.strength for p in passages)
+    assert not any(p.strength or p.match for p in passages)
+
+
+def test_headings_and_what_the_model_does_not_read_cannot_match():
+    job = ["About you:\n", "Python.\n", "***\n", "Django. ", "SQL."]
+    end = len("".join(job[:3])) + 1
+    assert can_match(job, 1000) == [1, 3, 4]
+    assert can_match(job, end) == [1, 3]
+    assert can_match([], 0) == []
+
+
+def test_the_closest_sentence_is_the_most_similar_one():
+    job = np.array([[1.0, 0.0], [0.0, 1.0]])
+    assert closest(np.array([[0.2, 0.9], [0.8, 0.1]]), job) == [1, 0]
+
+
+def test_a_marked_sentence_leads_to_its_job_sentence(make_service):  # noqa: F811
+    ranker = make_service()
+    found = ranker.explain(LONG_JOB, RESUME)
+    assert "".join(found.job) == LONG_JOB
+    assert "".join(p.text for p in found.passages) == RESUME
+    best = next(p for p in found.passages if p.text.strip() == PLANTED)
+    assert found.job[best.match].strip() == "Django and Python experience need."
+    assert all((p.match is not None) == (p.strength > 0) for p in found.passages)
+
+
+def test_a_job_with_other_line_breaks_is_not_mixed_up(make_service):  # noqa: F811
+    ranker = make_service()
+    for job in (LONG_JOB, LONG_JOB.replace("\n", " "), LONG_JOB.replace(". ", ".\r\n")):
+        found = ranker.explain(job, RESUME)
+        assert "".join(found.job) == job
+        best = next(p for p in found.passages if p.text.strip() == PLANTED)
+        assert "Django and Python" in found.job[best.match]
+
+
+def test_a_sentence_past_the_limit_of_the_model_is_not_linked(make_service):  # noqa: F811
+    embedder = WordEmbedder()
+    embedder.query_end = lambda text: text.index("Django")
+    found = make_service(embedder=embedder).explain(LONG_JOB, RESUME)
+    assert {found.job[p.match].strip() for p in found.passages if p.strength} == {
+        "Plan the budget of a hotel."
+    }
 
 
 def test_rankings_go_before_explanations():
@@ -199,6 +247,8 @@ def test_api_explains_an_uploaded_resume(make_service):  # noqa: F811
         answer = ask("a.txt", RESUME.encode())
         assert "".join(p["text"] for p in answer.json()["passages"]) == RESUME
         assert any(p["strength"] == 2 for p in answer.json()["passages"])
+        assert "".join(answer.json()["job"]) == JOB
+        assert {p["match"] for p in answer.json()["passages"]} == {0, None}
         text = "".join(p["text"] for p in ask("a.docx", make_docx()).json()["passages"])
         assert text == "Python developer\nDjango in a table"
         assert ask("a.txt", b"x", job=" ").status_code == 422
@@ -225,6 +275,7 @@ def test_api_explains_a_resume_of_a_pool(make_service, caplog):  # noqa: F811
             return client.post(url, json={"job_description": job})
 
         assert "".join(p["text"] for p in ask(first).json()["passages"]) == RESUME
+        assert "".join(ask(first).json()["job"]) == JOB
         assert ask(second).status_code == 404
         assert ask("missing").status_code == 404
         assert ask(first, "x" * 20_001).status_code == 413

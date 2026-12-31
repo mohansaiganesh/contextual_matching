@@ -1,10 +1,12 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { explainResume, readStoredFile, readStoredText, readText } from './api.js'
 import Cross from './Cross.jsx'
 import FileName from './FileName.jsx'
 import { isPdf, isStored, isText } from './files.js'
 import MarkedText from './MarkedText.jsx'
 import Reason from './Reason.jsx'
+import { countWord } from './words.js'
 
 const LOADING = { state: 'loading' }
 
@@ -22,7 +24,31 @@ function trimPassages(passages) {
   })
 }
 
-/** The passages of a ranked resume, or how far that is. Nothing to do without a meaning score. */
+/** Gives the passages of both texts that belong together the same number, in the order of the job. */
+function numberPairs({ job, passages }) {
+  const matched = [...new Set(passages.map(({ match }) => match))]
+  const order = matched.filter((match) => match !== null).sort((a, b) => a - b)
+  const numberOf = (match) => (match === null ? undefined : order.indexOf(match) + 1)
+  return {
+    passages: trimPassages(passages.map((one) => ({ ...one, number: numberOf(one.match) }))),
+    job: trimPassages(
+      job.map((text, at) => {
+        const strength = Math.max(
+          0,
+          ...passages.filter(({ match }) => match === at).map((passage) => passage.strength),
+        )
+        // Sending a form turns every line break into two characters.
+        return {
+          text: text.replaceAll('\r\n', '\n'),
+          strength,
+          number: strength ? numberOf(at) : undefined,
+        }
+      }),
+    ),
+  }
+}
+
+/** Both texts in passages, or how far that is. Nothing to do without a meaning score. */
 function useMeaning(file, reason) {
   const jobDescription = reason?.result.semantic_score == null ? null : reason.jobDescription
   const [meaning, setMeaning] = useState(LOADING)
@@ -34,8 +60,8 @@ function useMeaning(file, reason) {
     explainResume(file, jobDescription, signal)
       .then((found) => {
         if (signal.aborted) return
-        const state = found.some(({ strength }) => strength > 0) ? 'found' : 'none'
-        setMeaning({ state, passages: trimPassages(found) })
+        const state = found.passages.some(({ strength }) => strength > 0) ? 'found' : 'none'
+        setMeaning({ state, ...numberPairs(found) })
       })
       .catch((error) => !signal.aborted && setMeaning({ state: 'error', message: error.message }))
     return () => controller.abort()
@@ -43,10 +69,96 @@ function useMeaning(file, reason) {
   return meaning
 }
 
-/** `reason` holds the result of a ranking and its job description. Without it, nothing is marked. */
-function ResumeText({ file, reason }) {
+const plain = (text) => [{ text, strength: 0 }]
+
+const sameMark = (a, b) => a !== null && a.word === b.word && a.number === b.number
+
+/** The job description beside the resume, with marks that show what matches. */
+function Comparison({ file, text, reason }) {
   const meaning = useMeaning(file, reason)
   const [shown, setShown] = useState({ keyword: true, meaning: true })
+  const [selected, setSelected] = useState(null)
+  const jobPane = useRef(null)
+  const resumePane = useRef(null)
+  const { result, jobDescription } = reason
+  const spelled = new Map(result.words.map(({ word }) => [word.toLowerCase(), word]))
+  const keywords = shown.keyword ? new Set(spelled.keys()) : NO_WORDS
+  const marked = shown.meaning && meaning.passages
+  const job = marked ? meaning.job : plain(jobDescription.trim())
+  const resume = marked ? meaning.passages : plain(text)
+
+  useEffect(() => {
+    // So that the arrow keys scroll the resume, unless something else was chosen meanwhile.
+    const dialog = resumePane.current.closest('dialog')
+    if (document.activeElement?.matches('.close') || document.activeElement === dialog) {
+      resumePane.current.focus({ preventScroll: true })
+    }
+  }, [])
+
+  const select = (mark, from) => {
+    if (sameMark(selected, mark)) {
+      setSelected(null)
+      return
+    }
+    flushSync(() => setSelected(mark))
+    const other = from === jobPane ? resumePane : jobPane
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    other.current
+      .querySelector('[data-selected]')
+      ?.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' })
+  }
+
+  const described = selected && {
+    ...selected,
+    shown: spelled.get(selected.word),
+    job: selected.word && countWord(jobDescription, selected.word),
+    resume: selected.word
+      ? countWord(text, selected.word)
+      : resume.filter(({ number }) => number === selected.number).length,
+  }
+  return (
+    <div className="view-body">
+      <Reason
+        result={result}
+        meaning={meaning}
+        shown={shown}
+        selected={described}
+        onSwitch={(kind) => {
+          setSelected(null)
+          setShown((now) => ({ ...now, [kind]: !now[kind] }))
+        }}
+      />
+      <div className="view-pair">
+        <section ref={jobPane} className="view-paper" aria-label="Job description" tabIndex={0}>
+          <h3>Job description</h3>
+          <p>
+            <MarkedText
+              passages={job}
+              keywords={keywords}
+              selected={selected}
+              onSelect={(mark) => select(mark, jobPane)}
+              controls
+            />
+          </p>
+        </section>
+        <section ref={resumePane} className="view-paper" aria-label="Resume" tabIndex={0}>
+          <h3>Resume</h3>
+          <p>
+            <MarkedText
+              passages={resume}
+              keywords={keywords}
+              selected={selected}
+              onSelect={(mark) => select(mark, resumePane)}
+            />
+          </p>
+        </section>
+      </div>
+    </div>
+  )
+}
+
+/** `reason` holds the result of a ranking and its job description. Without it, nothing is marked. */
+function ResumeText({ file, reason }) {
   const [content, setContent] = useState(LOADING)
   useEffect(() => {
     const controller = new AbortController()
@@ -80,28 +192,11 @@ function ResumeText({ file, reason }) {
     )
   }
   if (content.text === '') return <p className="view-message quiet">This file has no text.</p>
-  const passages =
-    shown.meaning && meaning.passages ? meaning.passages : [{ text: content.text, strength: 0 }]
-  const keywords =
-    reason && shown.keyword
-      ? new Set(reason.result.words.map(({ word }) => word.toLowerCase()))
-      : NO_WORDS
+  if (reason) return <Comparison file={file} text={content.text} reason={reason} />
   return (
-    <>
-      {reason && (
-        <Reason
-          result={reason.result}
-          meaning={meaning}
-          shown={shown}
-          onSwitch={(kind) => setShown((now) => ({ ...now, [kind]: !now[kind] }))}
-        />
-      )}
-      <div className="view-paper">
-        <p>
-          <MarkedText passages={passages} keywords={keywords} />
-        </p>
-      </div>
-    </>
+    <div className="view-paper">
+      <p>{content.text}</p>
+    </div>
   )
 }
 
@@ -181,8 +276,8 @@ function PageSwitch({ original, onChange }) {
 }
 
 /**
- * One resume in full. After a ranking it is text with marks that show why it ranks there. A PDF
- * keeps its layout if the browser can show it, after a ranking on request.
+ * One resume in full. After a ranking it is text beside the job description, with marks that show why
+ * it ranks there. A PDF keeps its layout if the browser can show it, after a ranking on request.
  */
 export default function ResumeView({ file, reason, onClose, onDelete }) {
   const dialog = useRef(null)
@@ -199,10 +294,11 @@ export default function ResumeView({ file, reason, onClose, onDelete }) {
     close.current.focus()
   }, [])
 
+  const kinds = ['view', pages && 'pages', reason && 'compare']
   return (
     <dialog
       ref={dialog}
-      className={pages ? 'view pages' : 'view'}
+      className={kinds.filter(Boolean).join(' ')}
       aria-labelledby={title}
       // A click outside closes it too.
       closedby="any"

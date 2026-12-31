@@ -1299,7 +1299,8 @@ html:has(.view[open]) {
   overflow: hidden;
 }
 
-/* The whole dialog scrolls, so the arrow keys work while the focus is on its close button. */
+/* Without a ranking the whole dialog scrolls, so the arrow keys work while the focus is on its close
+   button. */
 .view[open] {
   display: flex;
   flex-direction: column;
@@ -1326,6 +1327,12 @@ html:has(.view[open]) {
   max-width: 64rem;
   height: 100dvh;
   overflow: hidden;
+}
+
+.view.compare {
+  max-width: 104rem;
+  height: 100dvh;
+  overflow: clip;
 }
 
 .view iframe {
@@ -1375,6 +1382,83 @@ html:has(.view[open]) {
   max-width: 65ch;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* The job description beside the resume. Narrow or low windows scroll as a whole, and the job
+   description stays at the top of them, so that both ends of a pair can be seen. */
+
+.view-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.view-pair .view-paper {
+  --focus: var(--ink);
+  /* Keeps the hidden text for screen readers inside, which would make the dialog scroll. */
+  position: relative;
+}
+
+.view-pair .view-paper:focus-visible {
+  outline-offset: -3px;
+}
+
+.view-pair h3 {
+  margin-bottom: var(--space-3);
+  font-family: 'Instrument Sans Variable', 'Segoe UI', system-ui, sans-serif;
+  font-size: var(--small);
+  color: var(--muted-ink);
+}
+
+.view-pair .view-paper:first-child {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  max-height: 35dvh;
+  overflow: auto;
+  border-bottom: 1px solid var(--paper-edge);
+}
+
+@media (min-width: 60rem) and (min-height: 36rem) {
+  .view-body {
+    display: flex;
+    flex-direction: column;
+    overflow: clip;
+  }
+
+  .view-pair {
+    display: grid;
+    flex: 1;
+    grid-template-columns: 1fr 1fr;
+    min-height: 0;
+  }
+
+  .view-pair .view-paper,
+  .view-pair .view-paper:first-child {
+    position: relative;
+    max-height: none;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  .view-pair .view-paper:first-child {
+    border-right: 1px solid var(--paper-edge);
+    border-bottom: 0;
+  }
+
+  .view-pair p {
+    max-width: 75ch;
+  }
+
+  .view-body .reason {
+    grid-template-columns: 1fr 1fr;
+    column-gap: var(--space-8);
+  }
+
+  .view-body .reason > .quiet {
+    grid-column: 1 / -1;
+  }
 }
 
 /* Why a resume ranks where it does. Keywords also have a line, so they do not depend on color. */
@@ -1445,6 +1529,20 @@ html:has(.view[open]) {
   box-decoration-break: clone;
 }
 
+/* A sentence that spans lines is outlined as one shape. */
+.view-paper mark[data-selected] {
+  outline: 2px solid var(--ink);
+}
+
+.view-paper mark:focus-visible {
+  outline: 3px solid var(--focus);
+}
+
+.view-paper mark.keyword,
+.view-paper mark:has(> .pair) {
+  cursor: pointer;
+}
+
 .view-paper mark.keyword {
   background: var(--keyword-mark);
   box-shadow: inset 0 -2px var(--keyword-line);
@@ -1456,6 +1554,18 @@ html:has(.view[open]) {
 
 .view-paper mark.meaning.strong {
   background: var(--meaning-mark-strong);
+}
+
+/* The same number in both texts. */
+.pair {
+  margin-right: 0.4em;
+  padding: 0.1em 0.4em;
+  font-family: 'Instrument Sans Variable', 'Segoe UI', system-ui, sans-serif;
+  font-size: var(--caption);
+  font-weight: var(--medium);
+  color: var(--paper);
+  background: var(--ink);
+  border-radius: 2px;
 }
 
 /* Browsers do not tell screen readers about marks. */

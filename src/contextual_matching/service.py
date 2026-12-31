@@ -31,8 +31,11 @@ from .retrieval.base import Scorer, rank_indices
 from .retrieval.bm25 import BM25Scorer, KeywordIndex
 from .retrieval.explain import (
     MAX_SECONDS,
+    Explanation,
     MatchedWord,
     Passage,
+    can_match,
+    closest,
     matched_words,
     passage_effects,
     split_passages,
@@ -55,6 +58,8 @@ KEPT_QUERIES = 256
 # The same for resumes that were explained, and how many are explained at the same time.
 KEPT_EXPLANATIONS = 256
 MAX_EXPLAINING = 2
+# Sentences of a job description that are embedded together. Rankings can go between.
+JOB_BATCH = 32
 
 NO_MODEL = "The semantic model is not installed, so this ranking uses keywords only."
 FEW_RESUMES = f"Keyword matching needs at least {MIN_BM25_DOCUMENTS} resumes to be meaningful."
@@ -152,8 +157,8 @@ class RankingService:
         self.reader = reader or DocumentReader()
         self._model_id: str | None = None
         self._queries: OrderedDict[bytes, np.ndarray] = OrderedDict()
-        # Holds how strongly each passage is marked, and none of the text.
-        self._explained: OrderedDict[bytes, list[int]] = OrderedDict()
+        # Holds the strength and the match of each passage, and none of the text.
+        self._explained: OrderedDict[bytes, list[tuple[int, int | None]]] = OrderedDict()
         self._explaining = threading.BoundedSemaphore(MAX_EXPLAINING)
         self._lock = threading.Lock()
         self._store = self._indexes = self._ingestor = None
@@ -306,34 +311,64 @@ class RankingService:
         ]
         return Ranking(method, results, notices, len(index), timer.steps)
 
-    def explain(self, job_description: str, text: str) -> list[Passage]:
-        """The whole text of a resume in passages, with those marked that raise its meaning score.
+    def explain(self, job_description: str, text: str) -> Explanation:
+        """The job description and the resume in passages, with those of the resume marked that
+        raise its meaning score, each with the closest passage of the job description.
 
         Without a model, no passage is marked.
         """
         query = clean_text(job_description)
         if not query:
             raise ValueError("The job description is empty.")
-        pieces = split_passages(text)
+        job, pieces = split_passages(job_description), split_passages(text)
         if not self.model_available:
-            return [Passage(piece, 0) for piece in pieces]
-        key = hashlib.sha256(repr((query, text)).encode("utf-8", "replace")).digest()
+            return Explanation(job, [Passage(piece, 0) for piece in pieces])
+        # Line breaks do not change the score, but they decide where the job description is split.
+        key = hashlib.sha256(repr((job_description, text)).encode("utf-8", "replace")).digest()
         with self._lock:
-            marked = self._explained.get(key)
-            if marked is not None:
+            marks = self._explained.get(key)
+            if marks is not None:
                 self._explained.move_to_end(key)
-        if marked is None:
+        if marks is None:
             if not self._explaining.acquire(blocking=False):
                 raise BusyError("Other resumes are being explained. Try again in a moment.")
             try:
                 marked = strengths(self._effects(query, text, pieces))
+                marks = list(zip(marked, self._matches(job, pieces, marked), strict=True))
             finally:
                 self._explaining.release()
             with self._lock:
-                self._explained[key] = marked
+                self._explained[key] = marks
                 while len(self._explained) > KEPT_EXPLANATIONS:
                     self._explained.popitem(last=False)
-        return [Passage(piece, mark) for piece, mark in zip(pieces, marked, strict=True)]
+        return Explanation(
+            job, [Passage(piece, *mark) for piece, mark in zip(pieces, marks, strict=True)]
+        )
+
+    def _matches(self, job: list[str], pieces: list[str], marked: list[int]) -> list[int | None]:
+        """For each marked piece, the position of the passage of the job description it is
+        closest to."""
+        matches: list[int | None] = [None] * len(pieces)
+        wanted = [at for at, strength in enumerate(marked) if strength]
+        if not wanted:
+            return matches
+        end = self.worker.in_background(lambda model: model.query_end("".join(job)))
+        candidates = can_match(job, end)
+        if not candidates:
+            return matches
+        sentences = self.worker.in_background(
+            lambda model: model.embed_documents([clean_text(pieces[at]) for at in wanted])
+        )
+        questions = []
+        for start in range(0, len(candidates), JOB_BATCH):
+            texts = [clean_text(job[at]) for at in candidates[start : start + JOB_BATCH]]
+            questions.append(
+                self.worker.in_background(lambda model, texts=texts: model.embed_queries(texts))
+            )
+        first_parts = np.stack([parts[0] for parts in sentences])
+        for at, row in zip(wanted, closest(first_parts, np.concatenate(questions)), strict=True):
+            matches[at] = candidates[row]
+        return matches
 
     def _effects(self, query: str, text: str, pieces: list[str]) -> np.ndarray:
         """How much each piece raises the similarity between the job description and the resume."""

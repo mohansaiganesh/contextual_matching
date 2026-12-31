@@ -45,6 +45,16 @@ class Passage:
     text: str
     # 1 or 2 if the passage raises the meaning score, else 0.
     strength: int
+    # For a marked passage, the position of the passage of the job description closest to it.
+    match: int | None = None
+
+
+@dataclass(frozen=True)
+class Explanation:
+    # The job description. Joined, its passages are the text that was sent.
+    job: list[str]
+    # The resume. The same is true of the texts of its passages.
+    passages: list[Passage]
 
 
 def matched_words(contributions: dict[str, float], spelled: dict[str, str]) -> list[MatchedWord]:
@@ -115,3 +125,25 @@ def strengths(effects: np.ndarray) -> list[int]:
             if effects[index] >= WEAK_EFFECT * best:
                 marked[index] = 2 if effects[index] >= STRONG_EFFECT * best else 1
     return marked
+
+
+def can_match(pieces: Sequence[str], end: int) -> list[int]:
+    """The passages of a job description that a sentence can belong to.
+
+    Leaves out headings, and all that lies after ``end``, where the model stops reading.
+    """
+    starts = np.cumsum([0, *(len(piece) for piece in pieces)])
+    return [
+        at
+        for at, piece in enumerate(pieces)
+        if starts[at] < end and any(map(str.isalnum, piece)) and not piece.rstrip().endswith(":")
+    ]
+
+
+def closest(sentences: np.ndarray, job: np.ndarray) -> list[int]:
+    """For each sentence of a resume, the row of the most similar one of the job description.
+
+    The model was trained on whole texts, and is right for about half of such single sentences:
+    see ``scripts/check_links.py``.
+    """
+    return (sentences @ job.T).argmax(axis=1).tolist()

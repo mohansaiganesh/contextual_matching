@@ -54,6 +54,9 @@ class WordEmbedder(WordOverlapScorer):
     def part_spans(self, text):
         return [(0, len(text))]
 
+    def query_end(self, text):
+        return len(text)
+
 
 class PartEmbedder(WordEmbedder):
     """Reads a resume in parts of a fixed number of characters."""
