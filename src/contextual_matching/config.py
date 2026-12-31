@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 from dataclasses import dataclass, fields
 from pathlib import Path
@@ -18,6 +19,8 @@ TEST_FILE = DATA_DIR / "test_data.json"
 FINETUNED_MODEL_DIR = PROJECT_ROOT / "models" / "dpr-ft-bs16"
 # Hugging Face downloads go here instead of the shared cache in the home folder.
 HUB_CACHE_DIR = PROJECT_ROOT / "models" / "hub"
+# Saved pools: resumes, their text and their embeddings.
+POOLS_FILE = DATA_DIR / "pools.db"
 WEB_DIST_DIR = PROJECT_ROOT / "web" / "dist"
 
 BASE_QUESTION_ENCODER = "facebook/dpr-question_encoder-single-nq-base"
@@ -31,6 +34,13 @@ TOP_K = 5
 MAX_LENGTH = 512
 # Weight of the semantic score relative to the keyword score in the hybrid ranking.
 DENSE_WEIGHT = 1.1
+# The same when resumes are read whole, chosen on validation data. See DenseScorer.
+WHOLE_DENSE_WEIGHT = 4.0
+# When even the best resume is less similar than this, nobody comes from the field of the job.
+# Chosen for the fine-tuned model in models/dpr-ft-bs16; another model needs another value.
+WEAK_MATCH_SIMILARITY = 0.61
+# Shorter job descriptions are less similar to every resume, also to those that fit.
+WEAK_MATCH_MIN_WORDS = 50
 
 # The original project used llama3-8b-8192, which Groq shut down on 2025-08-30.
 GROQ_MODEL = "openai/gpt-oss-20b"
@@ -47,6 +57,22 @@ LABELS = (
     "Network_Administrator",
     "Python_Developer",
 )
+
+
+def model_fingerprint(path: str | Path) -> str:
+    """Identifies the weights in ``path``, because embeddings of different models do not compare.
+
+    Reads the end of each file and not all 870 MB: training changes the weights everywhere.
+    """
+    digest = hashlib.sha256()
+    for name in (QUESTION_SUBDIR, CONTEXT_SUBDIR):
+        for file in sorted((Path(path) / name).glob("*")):
+            size = file.stat().st_size
+            digest.update(f"{name}/{file.name}:{size}".encode())
+            with file.open("rb") as stream:
+                stream.seek(max(0, size - 1024**2))
+                digest.update(stream.read())
+    return digest.hexdigest()[:16]
 
 
 def is_model_dir(path: str | Path) -> bool:

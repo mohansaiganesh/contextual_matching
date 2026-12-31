@@ -2,19 +2,105 @@
 
 from __future__ import annotations
 
+import math
+from collections import Counter
 from collections.abc import Sequence
 
 import numpy as np
-from rank_bm25 import BM25Okapi
+
+# The defaults of rank_bm25, which the published results were obtained with.
+K1 = 1.5
+B = 0.75
+EPSILON = 0.25
+
+
+class KeywordIndex:
+    """BM25 over a fixed set of documents: slow to build, fast to query.
+
+    Gives the same scores as ``rank_bm25.BM25Okapi``. Splitting on single spaces is case- and
+    punctuation-sensitive. It is kept because the published results and the hybrid weight were
+    obtained with it.
+    """
+
+    def __init__(self, documents: Sequence[str]) -> None:
+        self._add({}, [], [], documents)
+
+    def extended(self, documents: Sequence[str]) -> KeywordIndex:
+        """A new index that also holds ``documents``, without reading the old ones again.
+
+        This index stays usable: the shared vocabulary only gains words that it ignores.
+        """
+        index = object.__new__(KeywordIndex)
+        index._add(self._vocabulary, [self._postings], [self._lengths], documents)
+        return index
+
+    def __len__(self) -> int:
+        return len(self._lengths)
+
+    def _add(self, vocabulary: dict[str, int], postings, lengths, documents) -> None:
+        first = sum(len(part) for part in lengths)
+        words, positions, counts, sizes = [], [], [], []
+        for position, document in enumerate(documents, start=first):
+            tokens = document.split(" ")
+            sizes.append(len(tokens))
+            frequencies = Counter(tokens)
+            words += [vocabulary.setdefault(word, len(vocabulary)) for word in frequencies]
+            positions += [position] * len(frequencies)
+            counts += frequencies.values()
+        new = np.array([words, positions, counts], dtype=np.int32).reshape(3, -1).T
+        self._vocabulary = vocabulary
+        self._size = len(vocabulary)
+        self._postings = np.concatenate([*postings, new])
+        self._lengths = np.concatenate([*lengths, np.array(sizes, dtype=float)])
+        self._weigh()
+
+    def _weigh(self) -> None:
+        """Compute what every word adds to the score of every document that holds it."""
+        total = len(self._lengths)
+        order = np.argsort(self._postings[:, 0], kind="stable")
+        words, positions, counts = self._postings[order].T
+        document_counts = np.bincount(words, minlength=self._size)
+        self._starts = np.concatenate([[0], np.cumsum(document_counts)])
+        self._positions = positions.copy()
+        if not self._size:
+            self._weights = np.zeros(0)
+            return
+        # Words in more than half of the documents get a small positive weight instead of a
+        # negative one.
+        by_count = np.array(
+            [math.log(total - n + 0.5) - math.log(n + 0.5) for n in range(total + 1)]
+        )
+        rarity = by_count[document_counts]
+        rarity = np.where(rarity < 0, EPSILON * (np.cumsum(rarity)[-1] / self._size), rarity)
+        length_norm = K1 * (1 - B + B * self._lengths / (self._lengths.sum() / total))
+        self._weights = rarity[words] * (counts * (K1 + 1) / (counts + length_norm[positions]))
+
+    def score(self, query: str) -> np.ndarray:
+        """One score per document. A word that the query repeats counts every time."""
+        scores = np.zeros(len(self._lengths))
+        for word in query.split(" "):
+            number = self._vocabulary.get(word, self._size)
+            if number < self._size:
+                part = slice(self._starts[number], self._starts[number + 1])
+                scores[self._positions[part]] += self._weights[part]
+        return scores
 
 
 class BM25Scorer:
-    """Word statistics come only from the documents being ranked.
-
-    Splitting on single spaces is case- and punctuation-sensitive. It is kept because the
-    published results and the hybrid weight were obtained with it.
-    """
+    """Word statistics come only from the documents being ranked."""
 
     def score(self, query: str, documents: Sequence[str]) -> np.ndarray:
-        index = BM25Okapi([document.split(" ") for document in documents])
-        return np.asarray(index.get_scores(query.split(" ")), dtype=float)
+        return KeywordIndex(documents).score(query)
+
+
+class CachedBM25Scorer:
+    """Keeps the index of the last documents. For ranking one large pool many times."""
+
+    def __init__(self) -> None:
+        self._documents: Sequence[str] | None = None
+        self._index: KeywordIndex | None = None
+
+    def score(self, query: str, documents: Sequence[str]) -> np.ndarray:
+        if documents is not self._documents:
+            self._documents, self._index = documents, KeywordIndex(documents)
+        return self._index.score(query)

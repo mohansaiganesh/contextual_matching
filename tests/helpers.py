@@ -1,5 +1,7 @@
 """Small stand-ins so that tests need no GPU, network or downloaded model."""
 
+import time
+import zlib
 from types import SimpleNamespace
 
 import numpy as np
@@ -28,6 +30,31 @@ class WordOverlapScorer:
     def score(self, query, documents):
         words = set(query.lower().split())
         return np.array([1.0 + len(words & set(d.lower().split())) for d in documents])
+
+
+class WordEmbedder(WordOverlapScorer):
+    """Texts with the same words get similar embeddings."""
+
+    def __init__(self):
+        self.embedded = []
+
+    def _embed(self, text):
+        vector = np.full(256, 1e-3, dtype=np.float32)
+        for word in text.lower().split():
+            vector[zlib.crc32(word.encode()) % 256] += 1
+        return vector / np.linalg.norm(vector)
+
+    def embed_queries(self, texts):
+        return np.stack([self._embed(text) for text in texts])
+
+    def embed_documents(self, texts):
+        self.embedded += texts
+        return [self._embed(text)[None] for text in texts]
+
+
+def hang(name, content):
+    """Stands in for a parser that never returns. Runs in another process."""
+    time.sleep(60)
 
 
 class TinyEncoder(nn.Module):
