@@ -4,12 +4,26 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import sys
+import time
+from contextlib import contextmanager
 from pathlib import Path
 
 from . import config
 
-EVALUATION_METHODS = ("bm25", "dpr-base", "dpr-ft", "hybrid", "minilm", "dpr-ft+minilm")
+EVALUATION_METHODS = (
+    "bm25",
+    "dpr-base",
+    "dpr-ft",
+    "hybrid",
+    "dpr-ft-whole",
+    "hybrid-whole",
+    "minilm",
+    "dpr-ft+minilm",
+)
+POOL_BATCH_FILES = 100
+START_HELP = "read only the first 512 tokens of each resume: about 4 times faster, less thorough"
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -48,6 +62,10 @@ def build_parser() -> argparse.ArgumentParser:
         default=["bm25", "dpr-base", "dpr-ft", "hybrid"],
     )
     p.add_argument("--output", type=Path, help="also save the results as JSON")
+    p.add_argument("--check", type=Path, help="fail if a method is worse than in this saved output")
+    p.add_argument(
+        "--large-pool", action="store_true", help="rank all resumes of the file for every job"
+    )
     p.set_defaults(run=_evaluate)
 
     p = commands.add_parser("rank", help="rank resume files against a job description")
@@ -55,11 +73,48 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("resumes", type=Path, nargs="+", help="resume files or folders")
     p.add_argument("--method", choices=("hybrid", "dense", "bm25"), default="hybrid")
     p.add_argument("--model-dir", type=Path, default=config.FINETUNED_MODEL_DIR)
+    p.add_argument("--start-only", action="store_true", help=START_HELP)
     p.set_defaults(run=_rank)
 
-    p = commands.add_parser("serve", help="start the web demo")
+    p = commands.add_parser("pool", help="save thousands of resumes once and rank them often")
+    actions = p.add_subparsers(dest="action", required=True)
+    pool_options = argparse.ArgumentParser(add_help=False)
+    pool_options.add_argument("--pools-file", type=Path, default=config.POOLS_FILE)
+    pool_options.add_argument("--model-dir", type=Path, default=config.FINETUNED_MODEL_DIR)
+    pool_options.add_argument("--start-only", action="store_true", help=START_HELP)
+
+    p = actions.add_parser("create", parents=[pool_options], help="make an empty pool")
+    p.add_argument("name")
+    p.add_argument("--days", type=float, default=30, help="delete it after this time; 0 for never")
+    p.set_defaults(run=_pool_create)
+    p = actions.add_parser("list", parents=[pool_options], help="show all pools")
+    p.set_defaults(run=_pool_list)
+    p = actions.add_parser("add", parents=[pool_options], help="add resume files or folders")
+    p.add_argument("pool", help="ID of the pool")
+    p.add_argument("resumes", type=Path, nargs="+")
+    p.set_defaults(run=_pool_add)
+    p = actions.add_parser("rank", parents=[pool_options], help="rank a pool")
+    p.add_argument("pool", help="ID of the pool")
+    p.add_argument("job_description", type=Path)
+    p.add_argument("--method", choices=("hybrid", "dense", "bm25"), default="hybrid")
+    p.add_argument("--top", type=int, default=20)
+    p.set_defaults(run=_pool_rank)
+    p = actions.add_parser("delete", parents=[pool_options], help="delete a pool and its resumes")
+    p.add_argument("pool", help="ID of the pool")
+    p.set_defaults(run=_pool_delete)
+
+    p = commands.add_parser("serve", help="start the web page and its API")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8001)
+    p.add_argument(
+        "--allow-host",
+        action="append",
+        default=[],
+        help="another name this server is reached by; there is no login, so keep it private",
+    )
+    p.add_argument("--pools-file", type=Path, default=config.POOLS_FILE)
+    p.add_argument("--model-dir", type=Path, default=config.FINETUNED_MODEL_DIR)
+    p.add_argument("--start-only", action="store_true", help=START_HELP)
     p.set_defaults(run=_serve)
     return parser
 
@@ -116,10 +171,12 @@ def _train(args) -> None:
 
 def _evaluate(args) -> None:
     from .data.io import read_json
-    from .evaluation.benchmark import evaluate, format_table
+    from .evaluation.benchmark import evaluate, find_drops, format_table, one_large_pool
 
     queries = read_json(args.data)
-    scorers = _ScorerFactory(args.model_dir)
+    if args.large_pool:
+        queries = one_large_pool(queries)
+    scorers = _ScorerFactory(args.model_dir, queries)
     results = {}
     for method in args.methods:
         results[method] = evaluate(scorers.create(method), queries, description=method)
@@ -128,13 +185,19 @@ def _evaluate(args) -> None:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         payload = {name: result.as_dict() for name, result in results.items()}
         args.output.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    if args.check:
+        drops = find_drops(results, json.loads(args.check.read_text(encoding="utf-8")))
+        if drops:
+            raise RuntimeError(f"Worse than {args.check}: {'; '.join(drops)}.")
+        print(f"Not worse than {args.check}")
 
 
 class _ScorerFactory:
-    """Builds benchmark scorers, loading each model at most once."""
+    """Builds benchmark scorers, loading each model and embedding each resume at most once."""
 
-    def __init__(self, model_dir: Path) -> None:
+    def __init__(self, model_dir: Path, queries: list[dict]) -> None:
         self.model_dir = model_dir
+        self.queries = queries
         self._cache = {}
 
     def create(self, method: str):
@@ -142,6 +205,10 @@ class _ScorerFactory:
 
         if method == "hybrid":
             return HybridScorer(self._get("dpr-ft"), self._get("bm25"))
+        if method == "hybrid-whole":
+            return HybridScorer(
+                self._get("dpr-ft-whole"), self._get("bm25"), config.WHOLE_DENSE_WEIGHT
+            )
         if method == "dpr-ft+minilm":
             return HybridScorer(self._get("dpr-ft"), self._get("minilm"))
         return self._get(method)
@@ -152,38 +219,57 @@ class _ScorerFactory:
         return self._cache[name]
 
     def _load(self, name: str):
-        from .retrieval.bm25 import BM25Scorer
+        from .retrieval.bm25 import CachedBM25Scorer
 
         if name == "bm25":
-            return BM25Scorer()
+            return CachedBM25Scorer()
         from .models.biencoder import BiEncoder, default_device, load_tokenizers
-        from .retrieval.dense import DenseScorer, MiniLMScorer
+        from .retrieval.dense import CachedDenseScorer, DenseScorer, MiniLMScorer
 
         if name == "minilm":
             return MiniLMScorer()
         model = BiEncoder.base() if name == "dpr-base" else BiEncoder.load(self.model_dir)
-        return DenseScorer(model.to(default_device()), load_tokenizers())
+        dense = DenseScorer(
+            model.to(default_device()), load_tokenizers(), whole=name == "dpr-ft-whole"
+        )
+        scorer = CachedDenseScorer(dense)
+        scorer.prepare([text for query in self.queries for text in query["pos"] + query["neg"]])
+        return scorer
+
+
+def _resume_paths(paths: list[Path]) -> list[Path]:
+    """The files, and the supported files directly inside the folders."""
+    from .documents import SUPPORTED_EXTENSIONS
+
+    found = []
+    for path in paths:
+        if path.is_dir():
+            found += sorted(p for p in path.iterdir() if p.suffix.lower() in SUPPORTED_EXTENSIONS)
+        else:
+            found.append(path)
+    return found
 
 
 def _rank(args) -> None:
-    from .documents import SUPPORTED_EXTENSIONS, DocumentError, extract_text
+    from .documents import DocumentError, extract_text
     from .service import RankingService
 
-    paths = []
-    for path in args.resumes:
-        if path.is_dir():
-            paths += sorted(p for p in path.iterdir() if p.suffix.lower() in SUPPORTED_EXTENSIONS)
-        else:
-            paths.append(path)
     resumes = []
-    for path in paths:
+    for path in _resume_paths(args.resumes):
         try:
             resumes.append((path.name, extract_text(path.name, path.read_bytes())))
         except DocumentError as error:
             print(f"Skipped {error}", file=sys.stderr)
 
     description = extract_text(args.job_description.name, args.job_description.read_bytes())
-    ranking = RankingService(args.model_dir).rank(description, resumes, args.method)
+    _print_ranking(
+        RankingService(args.model_dir, whole=not args.start_only).rank(
+            description, resumes, args.method
+        )
+    )
+
+
+def _print_ranking(ranking) -> None:
     for notice in ranking.notices:
         print(f"Note: {notice}", file=sys.stderr)
     print(f"{'Rank':<6}{'Score':<8}{'Keyword':<10}{'Semantic':<10}Resume")
@@ -193,6 +279,72 @@ def _rank(args) -> None:
         print(f"{r.rank:<6}{r.score:<8.3f}{keyword:<10}{semantic:<10}{r.name}")
 
 
+@contextmanager
+def _pool_service(args):
+    from .service import RankingService
+
+    service = RankingService(args.model_dir, pools_file=args.pools_file, whole=not args.start_only)
+    try:
+        yield service
+    finally:
+        service.close()
+
+
+def _pool_create(args) -> None:
+    with _pool_service(args) as service:
+        print(service.store.create_pool(args.name, args.days or None))
+
+
+def _pool_list(args) -> None:
+    with _pool_service(args) as service:
+        print(f"{'ID':<18}{'Resumes':<9}{'Waiting':<9}{'Failed':<8}Name")
+        for pool in service.pools():
+            print(f"{pool.id:<18}{pool.total:<9}{pool.waiting:<9}{pool.failed:<8}{pool.name}")
+
+
+def _pool_add(args) -> None:
+    from tqdm import tqdm
+
+    from .documents import MAX_FILE_BYTES
+
+    paths = _resume_paths(args.resumes)
+    with _pool_service(args) as service:
+        service.pool(args.pool)
+        added = 0
+        for start in range(0, len(paths), POOL_BATCH_FILES):
+            files = []
+            for path in paths[start : start + POOL_BATCH_FILES]:
+                if path.stat().st_size > MAX_FILE_BYTES:
+                    print(f"Skipped {path.name}: too large.", file=sys.stderr)
+                else:
+                    files.append((path.name, path.read_bytes()))
+            added += service.add_files(args.pool, files)
+        print(f"{added} new resumes, {len(paths) - added} skipped or already in the pool")
+        service.start()
+        with tqdm(total=service.pool(args.pool).waiting, unit="resume") as progress:
+            while waiting := service.pool(args.pool).waiting:
+                progress.update(progress.total - waiting - progress.n)
+                time.sleep(0.5)
+            progress.update(progress.total - progress.n)
+        for resume in service.store.resumes(args.pool, limit=-1, failed=True):
+            print(f"Cannot be ranked: {resume.name}: {resume.problem}", file=sys.stderr)
+
+
+def _pool_rank(args) -> None:
+    from .documents import extract_text
+
+    description = extract_text(args.job_description.name, args.job_description.read_bytes())
+    with _pool_service(args) as service:
+        ranking = service.rank_pool(args.pool, description, args.method, limit=args.top)
+        _print_ranking(ranking)
+        print(f"{ranking.total} resumes ranked")
+
+
+def _pool_delete(args) -> None:
+    with _pool_service(args) as service:
+        service.delete_pool(args.pool)
+
+
 def _serve(args) -> None:
     try:
         import uvicorn
@@ -200,16 +352,22 @@ def _serve(args) -> None:
         from .api import create_app
     except ImportError as error:
         raise RuntimeError('Install the web API: pip install -e ".[api]"') from error
+    from .service import RankingService
+
     if not config.WEB_DIST_DIR.is_dir():
         print("The web page is not built yet: run `npm install && npm run build` in web/.")
-    uvicorn.run(create_app(), host=args.host, port=args.port)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    service = RankingService(args.model_dir, pools_file=args.pools_file, whole=not args.start_only)
+    app = create_app(service, ["localhost", "127.0.0.1", args.host, *args.allow_host])
+    # One process: it holds the model and the loaded pools. Requests are logged by the app.
+    uvicorn.run(app, host=args.host, port=args.port, access_log=False)
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         args.run(args)
-    except (OSError, RuntimeError, ValueError) as error:
+    except (LookupError, OSError, RuntimeError, ValueError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
     return 0

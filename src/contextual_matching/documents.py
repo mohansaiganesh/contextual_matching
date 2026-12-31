@@ -6,6 +6,7 @@ import io
 from pathlib import Path
 
 SUPPORTED_EXTENSIONS = (".txt", ".pdf", ".docx")
+MAX_FILE_BYTES = 5 * 1024 * 1024
 
 
 class DocumentError(ValueError):

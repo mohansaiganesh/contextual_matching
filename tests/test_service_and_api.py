@@ -160,7 +160,9 @@ def test_api_returns_text_with_line_breaks(client, monkeypatch):
 
 
 def test_api_health(client):
-    assert client.get("/api/health").json() == {"status": "ok", "model_available": True}
+    response = client.get("/api/health")
+    assert response.json() == {"status": "ok", "model_available": True, "waiting": 0}
+    assert response.headers["x-request-id"]
 
 
 def test_rank_command(tmp_path, capsys):

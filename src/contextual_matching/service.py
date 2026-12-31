@@ -2,22 +2,60 @@
 
 from __future__ import annotations
 
+import hashlib
+import logging
 import threading
-from collections.abc import Callable, Sequence
+import time
+from collections import OrderedDict
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 
-from .config import FINETUNED_MODEL_DIR, is_model_dir
+from .config import (
+    DENSE_WEIGHT,
+    FINETUNED_MODEL_DIR,
+    WEAK_MATCH_MIN_WORDS,
+    WEAK_MATCH_SIMILARITY,
+    WHOLE_DENSE_WEIGHT,
+    is_model_dir,
+    model_fingerprint,
+)
 from .documents import clean_text
+from .ingest import Ingestor
+from .pool_index import PoolIndexes
+from .reader import DocumentReader
 from .retrieval.base import Scorer, rank_indices
 from .retrieval.bm25 import BM25Scorer
 from .retrieval.hybrid import HybridScorer, scale_by_max
+from .store import Pool, PoolStore
+from .worker import ModelWorker
+
+log = logging.getLogger(__name__)
 
 METHODS = ("hybrid", "dense", "bm25")
+# The scores a saved pool can be ordered by.
+ORDERS = ("score", "keyword_score", "semantic_score")
 # With fewer documents, BM25 cannot tell which words are distinctive.
 MIN_BM25_DOCUMENTS = 3
+# Embedded job descriptions that are kept, so that the next page of a ranking is quick.
+KEPT_QUERIES = 256
+
+NO_MODEL = "The semantic model is not installed, so this ranking uses keywords only."
+FEW_RESUMES = f"Keyword matching needs at least {MIN_BM25_DOCUMENTS} resumes to be meaningful."
+WEAK_MATCH = (
+    "None of these resumes seems to come from the field of this job. "
+    "Even the best one is only loosely related to it."
+)
+
+
+def _is_weak(query: str, similarity: np.ndarray | None) -> bool:
+    """Whether even the best resume is far from the job. Only long enough texts can tell."""
+    if similarity is None or len(query.split()) < WEAK_MATCH_MIN_WORDS:
+        return False
+    return bool(similarity.max() < WEAK_MATCH_SIMILARITY)
 
 
 @dataclass(frozen=True)
@@ -27,6 +65,9 @@ class RankedResume:
     score: float
     keyword_score: float | None
     semantic_score: float | None
+    # Only for resumes in a saved pool.
+    id: int | None = None
+    size: int | None = None
 
 
 @dataclass(frozen=True)
@@ -34,88 +75,262 @@ class Ranking:
     method: str
     results: list[RankedResume]
     notices: list[str] = field(default_factory=list)
+    # How many resumes were ranked. For a pool, ``results`` is only one page of them.
+    total: int = 0
+    # Milliseconds per step, for logs.
+    timings: dict[str, float] = field(default_factory=dict)
 
 
-def _load_dense_scorer(model_dir: Path) -> Scorer:
+@dataclass(frozen=True)
+class _Scores:
+    combined: np.ndarray
+    keyword: np.ndarray | None
+    semantic: np.ndarray | None
+
+    def results(self, order: str, limit: int | None, offset: int) -> Iterator[tuple[int, int]]:
+        """``(rank, position of the resume)`` from best to worst."""
+        chosen = {
+            "score": self.combined,
+            "keyword_score": self.keyword,
+            "semantic_score": self.semantic,
+        }[order]
+        if chosen is None:
+            chosen = self.combined
+        end = None if limit is None else offset + limit
+        return enumerate(rank_indices(chosen)[offset:end].tolist(), start=offset + 1)
+
+
+def _load_dense_scorer(model_dir: Path, whole: bool = False) -> Scorer:
     from .models.biencoder import BiEncoder, default_device, load_tokenizers
     from .retrieval.dense import DenseScorer
 
-    return DenseScorer(BiEncoder.load(model_dir).to(default_device()), load_tokenizers())
+    model = BiEncoder.load(model_dir).to(default_device())
+    return DenseScorer(model, load_tokenizers(), whole=whole)
 
 
 class RankingService:
     """Ranks resumes, loading the semantic model on first use.
 
     All scores are scaled so the best resume in the set gets 1. They compare resumes within one
-    request and are not a percentage match.
+    set and are not a percentage match.
+
+    ``rank`` works on texts that are passed in and stores nothing. ``rank_pool`` works on resumes
+    saved in ``pools_file``. Call ``start`` to read and embed new ones in the background.
+
+    With ``whole``, long resumes are embedded in full and not only from their start. See
+    ``DenseScorer``.
     """
 
     def __init__(
         self,
         model_dir: str | Path = FINETUNED_MODEL_DIR,
-        load_dense: Callable[[Path], Scorer] = _load_dense_scorer,
+        load_dense: Callable[[Path], Scorer] | None = None,
+        pools_file: str | Path | None = None,
+        whole: bool = True,
+        reader: DocumentReader | None = None,
     ) -> None:
         self.model_dir = Path(model_dir)
-        self._load_dense = load_dense
-        self._dense: Scorer | None = None
+        self.whole = whole
+        self._load_dense = load_dense or (lambda path: _load_dense_scorer(path, whole))
+        self._weight = WHOLE_DENSE_WEIGHT if whole else DENSE_WEIGHT
+        self.worker = ModelWorker(lambda: self._load_dense(self.model_dir))
+        self.reader = reader or DocumentReader()
+        self._model_id: str | None = None
+        self._queries: OrderedDict[bytes, np.ndarray] = OrderedDict()
         self._lock = threading.Lock()
+        self._store = self._indexes = self._ingestor = None
+        if pools_file:
+            self._store = PoolStore(pools_file)
+            self._indexes = PoolIndexes(self._store)
+            self._ingestor = Ingestor(
+                self._store, self.reader, self.worker, self._indexes, self.model_id
+            )
 
     @property
     def model_available(self) -> bool:
         return is_model_dir(self.model_dir)
 
+    def model_id(self) -> str | None:
+        """Identifies the embeddings this service makes, or None without a model."""
+        if self._model_id is None and self.model_available:
+            self._model_id = model_fingerprint(self.model_dir) + ("-whole" if self.whole else "")
+        return self._model_id
+
+    @property
+    def store(self) -> PoolStore:
+        if self._store is None:
+            raise RuntimeError("Saved pools are turned off.")
+        return self._store
+
+    @property
+    def ready(self) -> bool:
+        """Whether a ranking can start without loading the model first."""
+        return self.worker.loaded or not self.model_available
+
+    def start(self) -> None:
+        """Load the model, and read and embed resumes that are added to pools."""
+        if self._ingestor:
+            self._ingestor.start()
+        threading.Thread(target=self._warm_up, name="warm-up", daemon=True).start()
+
+    def _warm_up(self) -> None:
+        """Load what the first ranking would otherwise wait for."""
+        try:
+            if self._indexes:
+                self._indexes.preload([pool.id for pool in self.pools()], self.model_id())
+            if self.model_available:
+                self.worker.embed_query("warm up")
+        except Exception as error:
+            log.error("Preparing the first ranking failed: %s", error)
+
+    def close(self) -> None:
+        if self._ingestor:
+            self._ingestor.close()
+        self.reader.close()
+        self.worker.close()
+        if self._ingestor:
+            self._ingestor.join()
+        if self._store:
+            self._store.close()
+
     def rank(
         self, job_description: str, resumes: Sequence[tuple[str, str]], method: str = "hybrid"
     ) -> Ranking:
         """Rank ``(name, text)`` resumes. Uses keywords alone when no model is installed."""
+        query, method, notices = self._check(job_description, method, len(resumes))
+        timer = _Timer()
+        documents = [clean_text(text) for _, text in resumes]
+        keyword = similarity = None
+        if method != "dense":
+            with timer("keywords"):
+                keyword = BM25Scorer().score(query, documents)
+        if method != "bm25":
+            with timer("model"):
+                similarity = self.worker.score(query, documents)
+        if _is_weak(query, similarity):
+            notices.append(WEAK_MATCH)
+        scores = self._scale(keyword, similarity)
+        results = [
+            RankedResume(rank, resumes[index][0], *_values(scores, index))
+            for rank, index in scores.results("score", None, 0)
+        ]
+        return Ranking(method, results, notices, len(resumes), timer.steps)
+
+    # Saved pools
+
+    def pools(self) -> list[Pool]:
+        return self.store.pools(self.model_id())
+
+    def pool(self, pool_id: str) -> Pool:
+        return self.store.pool(pool_id, self.model_id())
+
+    def add_files(self, pool_id: str, files: Sequence[tuple[str, bytes]]) -> int:
+        """Save files to be read and embedded in the background. Returns how many are new."""
+        added = self.store.add_files(pool_id, files)
+        self._ingestor.wake()
+        return added
+
+    def delete_pool(self, pool_id: str) -> None:
+        self.store.delete_pool(pool_id)
+        self._indexes.drop(pool_id)
+
+    def delete_resume(self, pool_id: str, resume_id: int) -> None:
+        self.store.delete_resume(pool_id, resume_id)
+        self._indexes.drop(pool_id)
+
+    def rank_pool(
+        self,
+        pool_id: str,
+        job_description: str,
+        method: str = "hybrid",
+        order: str = "score",
+        limit: int = 50,
+        offset: int = 0,
+    ) -> Ranking:
+        """Rank a saved pool and return one page. Scores are scaled over the whole pool."""
+        if order not in ORDERS:
+            raise ValueError(f"Unknown order {order!r}. Choose from {', '.join(ORDERS)}.")
+        if limit < 1 or offset < 0:
+            raise ValueError("The limit must be at least 1 and the offset at least 0.")
+        timer = _Timer()
+        with timer("index"):
+            index = self._indexes.get(pool_id, self.model_id())
+        if not len(index) and self.pool(pool_id).waiting:
+            raise ValueError("The resumes in this pool are still being read. Try again shortly.")
+        query, method, notices = self._check(job_description, method, len(index))
+        keyword = similarity = None
+        if method != "bm25":
+            with timer("model"):
+                question = self._embed_query(query)
+            with timer("compare"):
+                similarity = index.similarity(question)
+        if method != "dense":
+            with timer("keywords"):
+                keyword = index.keywords.score(query)
+        if _is_weak(query, similarity):
+            notices.append(WEAK_MATCH)
+        scores = self._scale(keyword, similarity)
+        results = [
+            RankedResume(
+                rank, index.names[at], *_values(scores, at), index.ids[at], index.sizes[at]
+            )
+            for rank, at in scores.results(order, limit, offset)
+        ]
+        return Ranking(method, results, notices, len(index), timer.steps)
+
+    def _check(self, job_description: str, method: str, count: int) -> tuple[str, str, list[str]]:
+        """The cleaned job description, the method that can be used, and notices about it."""
         if method not in METHODS:
             raise ValueError(f"Unknown method {method!r}. Choose from {', '.join(METHODS)}.")
         query = clean_text(job_description)
         if not query:
             raise ValueError("The job description is empty.")
-        if not resumes:
+        if not count:
             raise ValueError("Add at least one resume.")
-
         notices = []
         if method != "bm25" and not self.model_available:
-            notices.append(
-                "The semantic model is not installed, so this ranking uses keywords only."
-            )
+            notices.append(NO_MODEL)
             method = "bm25"
-        if method != "dense" and len(resumes) < MIN_BM25_DOCUMENTS:
-            notices.append(
-                f"Keyword matching needs at least {MIN_BM25_DOCUMENTS} resumes to be meaningful."
-            )
+        if method != "dense" and count < MIN_BM25_DOCUMENTS:
+            notices.append(FEW_RESUMES)
+        return query, method, notices
 
-        documents = [clean_text(text) for _, text in resumes]
-        keyword = semantic = None
-        if method == "bm25":
-            keyword = scale_by_max(BM25Scorer().score(query, documents))
-            scores = keyword
-        else:
-            with self._lock:
-                if self._dense is None:
-                    self._dense = self._load_dense(self.model_dir)
-                if method == "dense":
-                    semantic = scale_by_max(self._dense.score(query, documents))
-                    scores = semantic
-                else:
-                    hybrid = HybridScorer(self._dense, BM25Scorer())
-                    semantic, keyword = hybrid.components(query, documents)
-                    scores = scale_by_max(hybrid.combine(semantic, keyword))
+    def _scale(self, keyword: np.ndarray | None, similarity: np.ndarray | None) -> _Scores:
+        keyword = None if keyword is None else scale_by_max(keyword)
+        semantic = None if similarity is None else scale_by_max(similarity)
+        if keyword is None or semantic is None:
+            return _Scores(semantic if keyword is None else keyword, keyword, semantic)
+        hybrid = HybridScorer(self.worker, BM25Scorer(), self._weight)
+        return _Scores(scale_by_max(hybrid.combine(semantic, keyword)), keyword, semantic)
 
-        results = [
-            RankedResume(
-                rank=position,
-                name=resumes[index][0],
-                score=float(scores[index]),
-                keyword_score=_at(keyword, index),
-                semantic_score=_at(semantic, index),
-            )
-            for position, index in enumerate(rank_indices(scores), start=1)
-        ]
-        return Ranking(method, results, notices)
+    def _embed_query(self, query: str) -> np.ndarray:
+        key = hashlib.sha256(query.encode()).digest()
+        with self._lock:
+            if key in self._queries:
+                self._queries.move_to_end(key)
+                return self._queries[key]
+        question = self.worker.embed_query(query)
+        with self._lock:
+            self._queries[key] = question
+            while len(self._queries) > KEPT_QUERIES:
+                self._queries.popitem(last=False)
+        return question
 
 
-def _at(scores: np.ndarray | None, index: int) -> float | None:
-    return None if scores is None else float(scores[index])
+class _Timer:
+    def __init__(self) -> None:
+        self.steps: dict[str, float] = {}
+
+    @contextmanager
+    def __call__(self, step: str) -> Iterator[None]:
+        start = time.perf_counter()
+        yield
+        self.steps[step] = round((time.perf_counter() - start) * 1000, 1)
+
+
+def _values(scores: _Scores, index: int) -> tuple[float, float | None, float | None]:
+    return (
+        float(scores.combined[index]),
+        None if scores.keyword is None else float(scores.keyword[index]),
+        None if scores.semantic is None else float(scores.semantic[index]),
+    )
