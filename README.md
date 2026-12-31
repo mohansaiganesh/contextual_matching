@@ -33,7 +33,7 @@
   <img src="https://img.shields.io/badge/Python-3.10%2B-F97316?style=for-the-badge&labelColor=18181B" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/PyTorch-2.5%2B-F97316?style=for-the-badge&labelColor=18181B" alt="PyTorch 2.5+">
   <img src="https://img.shields.io/badge/React-19-F97316?style=for-the-badge&labelColor=18181B" alt="React 19">
-  <img src="https://img.shields.io/badge/Tests-47-F97316?style=for-the-badge&labelColor=18181B" alt="47 tests">
+  <img src="https://img.shields.io/badge/Tests-75-F97316?style=for-the-badge&labelColor=18181B" alt="75 tests">
   <!-- Last-commit badge needs the GitHub owner/repo. -->
   <img src="https://img.shields.io/github/last-commit/<!-- TODO: GH_USER -->/<!-- TODO: GH_REPO -->?style=for-the-badge&color=F97316&labelColor=18181B" alt="Last Commit">
 </p>
@@ -86,7 +86,7 @@ Keyword search misses a resume that says "AWS and GCP" when the job asks for "mo
 
 > Paste a job description, add a pile of resumes, and get them back in order, with a keyword score and a meaning score for each one.
 
-You can use it from the command line or in a React web page. The repository also holds the code that builds the datasets, fine-tunes the model and runs the benchmark below.
+You can use it from the command line or in a React web page. A **saved pool** holds thousands of resumes: each one is read once, and every new job description is then ranked against all of them in a fraction of a second. The repository also holds the code that builds the datasets, fine-tunes the model and runs the benchmark below.
 
 ### Benchmark results
 
@@ -108,7 +108,33 @@ Read these numbers with some limits in mind:
 - **The test probably favours keyword matching.** In the code found for building the test set, each job description was generated from three of its five relevant resumes, so it can repeat their wording. BM25 always ranks a relevant resume first (MRR 1.0). The builder for the validation and test sets in this repository is new: it follows the method in the project report and uses all five relevant resumes for each job description.
 - **MAP is lenient here.** It divides by the relevant resumes found in the top 5, not by all five, so missed resumes cost nothing. Under the standard definition, which `cmatch evaluate` also prints, the combined method scores 0.6511 and BM25 scores 0.5943.
 - **The set is small.** With 100 queries, a gap of one or two points, such as BM25 against fine-tuned DPR, may be chance.
-- **Long resumes are cut.** Only the first 512 tokens reach the DPR model.
+- **The table reads the start of each resume.** Only the first 512 tokens reach the DPR model there, to stay comparable with the report. See the next section.
+- **It ranks 20 resumes at a time.** Among 2,000 resumes, with only the same role counted as relevant, combined ranking finds 173 of 500 in the top 5 and BM25 finds 160. The labels are incomplete there, so read this as a comparison and not as an accuracy. On the validation set the two are about equal.
+
+### Reading whole resumes
+
+The app splits a long resume into overlapping parts and combines the first and the best one. This is the default for ranking your own files; `--start-only` turns it off.
+
+| Correct of 500 | Start only | Whole resume |
+| --- | --- | --- |
+| Validation, combined | 325 | 332 |
+| Test, DPR alone | 325 | 339 |
+| Test, combined | 341 | **351** |
+
+The weight of the DPR score (4.0 instead of 1.1) was chosen on validation data. Over both sets the gain is 17 of 1,000 resumes, with a 95% range from 2 fewer to 36 more, so it is likely but not certain. Repeat it with `cmatch evaluate --methods dpr-ft-whole hybrid-whole`.
+
+### Speed
+
+Measured on a laptop with an RTX 4060 (8 GB), with made-up resumes and `scripts/loadtest.py`:
+
+| | Time |
+| --- | --- |
+| Ranking a pool of 5,000 resumes, one user | half under 13 ms, 95% under 18 ms |
+| The same with 20 users at once | half under 96 ms, 95% under 129 ms |
+| 20 users ranking while resumes are being added | half under 166 ms, 95% under 259 ms |
+| Adding resumes, once per resume | about 48 per second, so 5,000 take 105 seconds |
+
+Without a GPU, 20 users rank a small pool in about 1.2 seconds, but adding takes more than half a second per resume, so thousands of resumes need close to an hour.
 
 > ⚠️ **Do not use this to make hiring decisions.** It has not been checked for bias.
 
@@ -141,11 +167,12 @@ Read these numbers with some limits in mind:
 
 | Layer | Technologies |
 | --- | --- |
-| **Matching** | PyTorch 2.5+, Transformers 4.46+ (below 5), rank_bm25, NumPy, Sentence Transformers (optional MiniLM comparison) |
-| **Backend** | FastAPI, Uvicorn, pypdf and python-docx for reading resumes |
+| **Matching** | PyTorch 2.5+, Transformers 4.46+ (below 5), NumPy, Sentence Transformers (optional MiniLM comparison) |
+| **Backend** | FastAPI, Uvicorn, SQLite for saved pools, pypdf and python-docx for reading resumes, Pebble to stop files that hang |
 | **Frontend** | React 19, Vite 8, plain CSS |
 | **Dataset generation** | Groq API, `openai/gpt-oss-20b` by default |
-| **Testing and linting** | Pytest, Ruff |
+| **Testing and linting** | Pytest, Ruff, GitHub Actions |
+| **Packaging** | uv with a lock file, Docker with a CPU and a GPU variant |
 
 > **Why this stack:** Training, benchmarking and serving are all Python, so the ranking code that is measured is also the code that runs behind the command line and the web page. BM25 needs no model at all, which means ranking still works before the DPR weights are installed.
 
@@ -154,14 +181,17 @@ Read these numbers with some limits in mind:
 <h2 id="features">3. ✨ Features</h2>
 
 - ✅ **Combined ranking:** keyword and meaning scores are merged into one order, and each resume shows both parts.
+- ✅ **Saved pools:** add up to 20,000 resumes once and rank them as often as you like. You can rank while resumes are still being added, and adding continues after a restart.
+- ✅ **Several users at once:** one worker owns the model and serves rankings before new resumes. When too many people wait, the server says so instead of slowing down for everyone.
+- ✅ **Says when nobody fits:** if even the best resume is far from the field of the job, a notice says so. It needs a job description of at least 50 words, and it cannot tell a wrong IT role from the right one.
 - ✅ **Three ways to sort:** in the web page, reorder a finished ranking by Combined, Keywords or Meaning without running it again.
-- ✅ **TXT, PDF and DOCX resumes:** the page takes up to 50 files of 5 MB each and says why a file could not be ranked.
+- ✅ **TXT, PDF and DOCX resumes:** files of up to 5 MB each. A file that cannot be ranked is listed with the reason.
 - ✅ **A stage of paper sheets:** resumes stand at a distance set by their score, and clicking one opens it in full.
-- ✅ **Nothing is stored:** uploaded resumes are processed in memory and never saved.
+- ✅ **You decide what is stored:** up to 50 resumes are ranked in memory and never saved. A pool is saved on your server, and deleted after 30 days or when you delete it.
 - ✅ **Runs without the model:** if no checkpoint is installed, ranking falls back to keywords and tells you so.
 - ✅ **Works offline:** Hugging Face models are kept in the project folder and are not looked up again once downloaded.
 - ✅ **Light and dark themes:** the page follows the system theme, or the light or dark theme chosen at the top right.
-- ✅ **Reproducible benchmark:** one command compares up to six ranking methods and can save the results as JSON.
+- ✅ **Reproducible benchmark:** one command compares the ranking methods, saves the results as JSON and fails if they get worse than a saved run.
 - ✅ **Training and dataset tools:** fine-tune DPR from a YAML config, or build new datasets from a resume corpus. An interrupted dataset build continues where it stopped.
 
 <img src="https://capsule-render.vercel.app/api?type=rect&height=2&color=gradient&customColorList=F97316,FB923C" width="100%" alt="">
@@ -172,20 +202,28 @@ Every ranking method is a scorer: it takes a job description and a list of resum
 
 1. **One entry point for user files.** The command line and the web API both rank through `RankingService`, so they give the same answer.
 2. **Same scorers everywhere.** The benchmark, the validation step after each training epoch and the service share them.
-3. **The model loads late.** DPR is loaded on the first ranking that needs it, behind a lock.
-4. **Scores are relative.** The best resume in a request gets 1. A score is not a percentage match.
+3. **One worker owns the model.** A single thread uses the GPU. Job descriptions that wait at the same time are embedded together, and go ahead of resumes that are being added, which still get a regular turn.
+4. **One server process.** The model and the loaded pools are in its memory. All SQL is in `store.py`, so another database can replace SQLite if one computer is no longer enough.
+5. **Scores are relative.** The best resume in a ranking gets 1. A score is not a percentage match.
 
 ```mermaid
 flowchart TD
     WEB["React page"] -- "/api" --> API["FastAPI app"]
     CLI["cmatch command line"] -- "serve" --> API
-    CLI -- "rank" --> SVC["RankingService"]
+    CLI -- "rank, pool" --> SVC["RankingService"]
     API --> SVC
     CLI -- "evaluate" --> BENCH["Benchmark"]
     CLI -- "train" --> TRAIN["Trainer"]
     CLI -- "build-train, build-eval" --> BUILD["Dataset builders"]
 
-    SVC --> HYB["HybridScorer"]
+    SVC -- "up to 50 files" --> HYB["HybridScorer"]
+    SVC -- "saved pool" --> IDX["Pool index in memory"]
+    SVC -- "new resumes" --> ING["Reader and embedder"]
+    ING --> POOLS[("SQLite: files, text, vectors")]
+    POOLS --> IDX
+    ING --> WORK["Model worker"]
+    IDX -- "job description" --> WORK
+    WORK --> DPR
     BENCH --> HYB
     HYB --> BM25["BM25Scorer"]
     HYB --> DPR["DenseScorer (DPR)"]
@@ -207,8 +245,8 @@ flowchart TD
     classDef cloud  fill:#ede9fe,stroke:#7c3aed,stroke-width:1px,color:#4c1d95;
     classDef ext    fill:#f3f4f6,stroke:#9ca3af,stroke-width:1px,color:#374151;
     class WEB,CLI client;
-    class CORPUS,DATA,CKPT,HUB store;
-    class API,SVC,HYB,BM25,DPR,BENCH,TRAIN,BUILD cloud;
+    class CORPUS,DATA,CKPT,HUB,POOLS store;
+    class API,SVC,HYB,BM25,DPR,BENCH,TRAIN,BUILD,IDX,ING,WORK cloud;
     class GROQ,HF ext;
 ```
 
@@ -222,12 +260,12 @@ flowchart LR
     R --> C["Context encoder"]
     Q --> S["Cosine similarity"]
     C --> S
-    B -- "divided by best score" --> H["1.1 x semantic + keyword"]
+    B -- "divided by best score" --> H["4 x semantic + keyword"]
     S -- "divided by best score" --> H
     H --> O["Ranked resumes"]
 ```
 
-**How a score is made.** DPR uses two BERT encoders, one for job descriptions and one for resumes, and compares their outputs with cosine similarity. BM25 builds its word statistics from the resumes in the request. Each set of scores is divided by its own best value, then added together with a weight of 1.1 on the semantic side.
+**How a score is made.** DPR uses two BERT encoders, one for job descriptions and one for resumes, and compares their outputs with cosine similarity. BM25 builds its word statistics from the resumes in the request or pool. Each set of scores is divided by its own best value, then added together. The semantic side has a weight of 4 when whole resumes are read, and 1.1 when only their start is read, as in the benchmark table.
 
 **How the model is trained.** The encoders learn to place a job description close to its own resume and far from the other resumes in the batch. Batch size therefore changes the task itself: a batch of 16 gives each job description 15 wrong answers to learn from, and a batch of 8 gives only 7.
 
@@ -293,6 +331,19 @@ cd ..
 cmatch serve                   # http://127.0.0.1:8001
 ```
 
+> ⚠️ **There is no login.** Whoever can reach the server can open every saved pool, so it only accepts connections from your own computer. Add a login and rate limits before you make it reachable for others.
+
+#### With Docker
+
+This needs no Python or Node.js. The image holds no resumes and no weights: it reads the model from `models/`, and saved pools are in a Docker volume.
+
+```bash
+docker compose up --build                                               # CPU, 1.7 GB
+docker compose -f compose.yaml -f compose.gpu.yaml up --build           # NVIDIA GPU
+```
+
+Open http://127.0.0.1:8001. `docker compose down` stops it and keeps the pools; adding `--volumes` deletes them for good.
+
 While working on the page, run `cmatch serve` and `npm run dev` side by side instead. The design rules for the page are in [DESIGN.md](DESIGN.md).
 
 ### Scripts
@@ -300,8 +351,9 @@ While working on the page, run `cmatch serve` and `npm run dev` side by side ins
 | command | what it does |
 | --- | --- |
 | `cmatch rank` | Rank resume files or folders against a job description |
+| `cmatch pool` | `create`, `add`, `list`, `rank` and `delete` saved pools |
 | `cmatch serve` | Start the API and the built web page |
-| `cmatch evaluate` | Benchmark the ranking methods |
+| `cmatch evaluate` | Benchmark the ranking methods; `--check configs/baseline.json` fails if a result got worse |
 | `cmatch train` | Fine-tune DPR from a YAML config |
 | `cmatch build-train` | Generate training pairs with Groq |
 | `cmatch build-eval` | Generate validation and test sets with Groq |
@@ -309,6 +361,8 @@ While working on the page, run `cmatch serve` and `npm run dev` side by side ins
 | `npm run build` | In `web/`: build the page into `web/dist` |
 | `pytest` | Run the tests; no GPU, network or model needed |
 | `ruff check .` | Lint the Python code |
+| `python scripts/loadtest.py` | Measure a running server with made-up resumes |
+| `uv lock` | Update the versions that CI and Docker install |
 
 <img src="https://capsule-render.vercel.app/api?type=rect&height=2&color=gradient&customColorList=F97316,FB923C" width="100%" alt="">
 
@@ -316,7 +370,8 @@ While working on the page, run `cmatch serve` and `npm run dev` side by side ins
 
 ```text
 contextual_matching
-┣ 📂 configs                     # training settings (batch size 16, or 8 with mixed precision)
+┣ 📂 .github/workflows           # lint, tests, made-up benchmark, image
+┣ 📂 configs                     # training settings, and the benchmark results to compare with
 ┣ 📂 data                        # datasets, not in git; its README lists the files
 ┣ 📂 models                      # checkpoints and downloaded models, not in git
 ┣ 📂 references                  # made-up job description and resumes, not in git
@@ -326,19 +381,26 @@ contextual_matching
 ┃ ┣ 📂 models                    # dual encoder, contrastive loss, local model loading
 ┃ ┣ 📂 retrieval                 # BM25, DPR, MiniLM and combined scorers
 ┃ ┣ 📂 training                  # training loop
-┃ ┣ 📜 api.py                    # FastAPI app
+┃ ┣ 📜 api.py, middleware.py     # FastAPI app, size limit and request log
 ┃ ┣ 📜 cli.py                    # cmatch commands
 ┃ ┣ 📜 config.py                 # paths, model names and defaults
 ┃ ┣ 📜 documents.py              # text from TXT, PDF and DOCX files
-┃ ┗ 📜 service.py                # ranking shared by the command line and the API
-┣ 📂 tests                       # Pytest suite
+┃ ┣ 📜 ingest.py, reader.py      # read and embed new resumes in the background
+┃ ┣ 📜 pool_index.py             # loaded pools, for quick ranking
+┃ ┣ 📜 service.py                # ranking shared by the command line and the API
+┃ ┣ 📜 store.py                  # saved pools in SQLite
+┃ ┗ 📜 worker.py                 # the one thread that uses the model
+┣ 📂 scripts                     # load test
+┣ 📂 tests                       # Pytest suite and a made-up benchmark for CI
 ┣ 📂 web                         # React page (Vite)
 ┃ ┣ 📂 src
 ┃ ┣ 📜 index.html
 ┃ ┗ 📜 vite.config.js
 ┣ 📜 .env.example
 ┣ 📜 DESIGN.md                   # design rules for the web page
-┗ 📜 pyproject.toml
+┣ 📜 Dockerfile, compose.yaml    # container; compose.gpu.yaml adds an NVIDIA GPU
+┣ 📜 pyproject.toml
+┗ 📜 uv.lock                     # exact versions for CI and Docker
 ```
 
 <img src="https://capsule-render.vercel.app/api?type=rect&height=2&color=gradient&customColorList=F97316,FB923C" width="100%" alt="">
@@ -376,6 +438,8 @@ contextual_matching
 4. Press **Rank**. The first run takes longer because it also loads the model.
 5. Switch the order between **Combined**, **Keywords** and **Meaning**, and click a resume, on its sheet or in the list, to read it in full.
 
+For more than 50 resumes, drop them all at once and press **Save resumes in a pool**, or create a pool first under **Saved pools**. You can rank as soon as the first resumes are read.
+
 If you build the page with a local `references/` folder, it also offers made-up resumes to try. That folder is not in git. It needs a `job_description.txt`, and at least five `.txt` files in `resumes/` or `resumes_50/`.
 
 ### On the command line
@@ -383,6 +447,11 @@ If you build the page with a local `references/` folder, it also offers made-up 
 ```bash
 # Rank a folder of resumes (.txt, .pdf, .docx) against a job description
 cmatch rank path/to/job_description.txt path/to/resumes
+
+# Save thousands of resumes once, then rank them for any job
+cmatch pool create "Applicants"                    # prints the ID of the pool
+cmatch pool add POOL_ID path/to/resumes
+cmatch pool rank POOL_ID path/to/job_description.txt --top 20
 
 # Use keywords only, with no model needed
 cmatch rank path/to/job_description.txt path/to/resumes --method bm25
@@ -404,10 +473,10 @@ A ranking of five made-up resumes looks like this:
 ```text
 Rank  Score   Keyword   Semantic  Resume
 1     1.000   1.000     1.000     arjun_mehta_python_developer.txt
-2     0.828   0.775     0.876     brianna_kowalski_backend_engineer.txt
-3     0.743   0.583     0.889     carlos_quintanar_front_end_developer.txt
-4     0.688   0.567     0.798     edward_lindqvist_construction_project_manager.txt
-5     0.624   0.430     0.800     denise_whitfield_network_administrator.txt
+2     0.856   0.775     0.876     brianna_kowalski_backend_engineer.txt
+3     0.828   0.583     0.889     carlos_quintanar_front_end_developer.txt
+4     0.752   0.567     0.798     edward_lindqvist_construction_project_manager.txt
+5     0.726   0.430     0.800     denise_whitfield_network_administrator.txt
 ```
 
 <img src="https://capsule-render.vercel.app/api?type=rect&height=2&color=gradient&customColorList=F97316,FB923C" width="100%" alt="">
@@ -421,6 +490,9 @@ Rank  Score   Keyword   Semantic  Resume
 | **BM25 on very small sets.** With only a few resumes, the best BM25 score can be zero or negative, and dividing by it would fail or reverse the order. | Scaling handles that case separately and keeps the order. The service also warns when there are fewer than three resumes. |
 | **Line breaks glued words together.** BM25 splits on single spaces, so text from a PDF could join the last word of a line to the first word of the next. | Text from user files has its whitespace collapsed before scoring. Benchmark data is left as it was, so the published numbers still hold. |
 | **A metric that looked too good.** The original MAP ignores relevant resumes that were missed. | The original value is kept for comparison, and the standard one is printed next to it. |
+| **Every ranking started from nothing.** 5,000 resumes would have taken over a minute for each job description. | Resumes are embedded once and stored. Comparing 5,000 of them takes about a millisecond, so no vector database is needed. |
+| **Adding resumes blocked everyone else.** The GPU does one thing at a time, and a large batch of resumes made rankings wait. | New resumes go in small batches that fit the speed of the computer, with rankings in between. |
+| **A notice that was wrong for short texts.** The check for "nobody fits" worked on full job descriptions but also flagged suitable resumes when the text was only a few words long. | Measured at different lengths: from 50 words on, 3 of 100 validation jobs or fewer are flagged by mistake, so shorter texts get no notice. |
 | **Slow starts without a connection.** Loading Hugging Face models by name contacts the server every time and retries for a long while when offline. | Models load from a folder inside the project, and only missing ones are downloaded. |
 | **A retired model.** Groq shut down `llama3-8b-8192`, which wrote the original job descriptions. | The default is now `openai/gpt-oss-20b`, and `--model` changes it. |
 
@@ -431,9 +503,30 @@ Rank  Score   Keyword   Semantic  Resume
 There is no fixed roadmap. These are the open gaps that the current limits point to:
 
 - ⚖️ Check the rankings for bias.
-- 📄 Take the text after the first 512 tokens of a resume into account.
+- 🔐 Add a login and rate limits, which are needed before others can use the server.
+- 🔍 Show why a resume ranks high: the sentence that matched best, and the job requirements without a match.
+- 📏 Show an error range next to each benchmark percentage.
+- 👍 Collect "good match" and "not a match" feedback, with consent, as future test and training data.
+- 🌍 Read scanned PDFs and resumes in other languages.
 - 📊 Build a larger test set that depends less on the wording of the relevant resumes.
 - 🔁 Retrain the batch size 8 model now that gradient accumulation is fixed.
+
+**A better model than DPR.** DPR reads 512 tokens at a time. Compare these without training first, then fine-tune the best one on the same 990 pairs:
+
+| Candidate | Size | Reads up to | Note |
+| --- | --- | --- | --- |
+| gte-modernbert-base (try first) | 149M | 8,192 tokens | Apache 2.0, most likely to train on 8 GB |
+| Qwen3-Embedding-0.6B | 0.6B | 32K tokens | Larger, so training may need LoRA |
+| EmbeddingGemma-300m | about 0.3B | 2,048 tokens | More restrictive license |
+
+**Better datasets.** Test data comes first, because without a fair test a better model cannot be recognized. Check the license, personal data, label quality and overlap with the current resumes before using any of them:
+
+| Dataset | Use | Note |
+| --- | --- | --- |
+| TalentCLEF 2026, Task A (start here) | Independent test | Matches judged by HR professionals, CC BY 4.0; check whether the test answers are public |
+| TalentCLEF 2027, Task 1 | Later test | Newer edition; only a sample was available when checked |
+| `cnamuangtoun/resume-job-description-fit` | Extra training data | Same resumes in its train and test parts; labels may be noisy; license not checked |
+| `med2425/resume-job-fit-merged-v1` | Extra training data | 93,733 pairs labelled by an AI model |
 
 <!-- TODO: add or replace with your own planned enhancements -->
 
