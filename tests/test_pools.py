@@ -391,6 +391,26 @@ def test_api_pool_from_start_to_end(client):
     assert client.post(f"{url}/rank", json={"job_description": JOB}).status_code == 404
 
 
+def test_a_pool_that_was_empty_waits_for_its_first_resumes(make_service):
+    ranker = make_service()
+    pool_id = ranker.store.create_pool("Pool", days=30)
+    with pytest.raises(ValueError, match="at least one"):
+        ranker.rank_pool(pool_id, JOB)
+    ranker.store.add_files(pool_id, FILES)
+    ranker._indexes.refresh_used = lambda now=False: None
+    process(ranker)
+    # Another thread is loading the new resumes.
+    (entry,) = ranker._indexes._entries.values()
+    totals = []
+    ranking = threading.Thread(target=lambda: totals.append(ranker.rank_pool(pool_id, JOB).total))
+    with entry.lock:
+        ranking.start()
+        ranking.join(0.3)
+        assert ranking.is_alive()
+    ranking.join(10)
+    assert totals == [3]
+
+
 def test_a_resume_is_only_reachable_through_its_own_pool(client):
     first, second = (client.post("/api/pools", json={"name": n}).json()["id"] for n in "ab")
     add(client, first, FILES[:1])

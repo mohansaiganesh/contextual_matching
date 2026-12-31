@@ -135,8 +135,9 @@ class PoolIndexes:
     def _refresh(
         self, entry: _Entry, pool_id: str, model_id: str | None, version: int
     ) -> PoolIndex:
-        # Only the first ranking of a pool waits for it to load. Later ones use what is there.
-        if not entry.lock.acquire(blocking=entry.index is None):
+        # Only the first ranking of a pool waits for it to load. Later ones use what is there,
+        # unless that is an empty pool.
+        if not entry.lock.acquire(blocking=not entry.index):
             return entry.index
         try:
             index = entry.index
