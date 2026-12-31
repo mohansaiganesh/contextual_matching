@@ -1,0 +1,14 @@
+# Used together with compose.yaml, which explains the command.
+services:
+  app:
+    image: contextual-matching:gpu
+    build:
+      args:
+        TORCH: gpu
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

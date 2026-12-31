@@ -25,6 +25,9 @@ dependencies = [
 generate = ["groq>=0.11"]
 api = ["fastapi>=0.115", "uvicorn>=0.30", "python-multipart>=0.0.9"]
 minilm = ["sentence-transformers>=3.0"]
+# The PyTorch build for `uv sync`: pick one. See [tool.uv].
+cpu = ["torch>=2.5"]
+gpu = ["torch>=2.5"]
 dev = [
     "contextual-matching[generate,api]",
     "httpx>=0.27",
@@ -38,6 +41,28 @@ cmatch = "contextual_matching.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+# uv.lock fixes the versions that CI and the Docker image install.
+[tool.uv]
+conflicts = [[{ extra = "cpu" }, { extra = "gpu" }]]
+# The same PyTorch for both, so that a CPU and a GPU give the same ranking.
+constraint-dependencies = ["torch==2.14.*"]
+
+[tool.uv.sources]
+torch = [
+    { index = "pytorch-cpu", extra = "cpu" },
+    { index = "pytorch-gpu", extra = "gpu" },
+]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[[tool.uv.index]]
+name = "pytorch-gpu"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

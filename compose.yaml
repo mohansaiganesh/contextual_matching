@@ -1,0 +1,31 @@
+# docker compose up --build        http://127.0.0.1:8001
+# For an NVIDIA card, add the second file:
+# docker compose -f compose.yaml -f compose.gpu.yaml up --build
+
+name: contextual-matching
+
+services:
+  app:
+    image: contextual-matching:cpu
+    build:
+      context: .
+      args:
+        TORCH: cpu
+    ports:
+      # Only this computer can connect. There is no login, so do not open it to a network.
+      - "127.0.0.1:${CMATCH_PORT:-8001}:8001"
+    volumes:
+      # Without a checkpoint in this folder, ranking uses keywords only.
+      - ./models:/app/models:ro
+      # A Docker volume and not ./data, because SQLite needs reliable file locks.
+      - pools:/app/data
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+volumes:
+  pools:

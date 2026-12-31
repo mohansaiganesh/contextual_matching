@@ -1,0 +1,13 @@
+# Only what the image needs, so that resumes, weights and secrets cannot end up in it.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!src
+!web/package.json
+!web/package-lock.json
+!web/index.html
+!web/vite.config.js
+!web/src
+**/__pycache__
+**/*.egg-info
