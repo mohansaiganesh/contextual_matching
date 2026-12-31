@@ -51,6 +51,24 @@ class WordEmbedder(WordOverlapScorer):
         self.embedded += texts
         return [self._embed(text)[None] for text in texts]
 
+    def part_spans(self, text):
+        return [(0, len(text))]
+
+
+class PartEmbedder(WordEmbedder):
+    """Reads a resume in parts of a fixed number of characters."""
+
+    SIZE = 200
+
+    def part_spans(self, text):
+        return [(at, min(at + self.SIZE, len(text))) for at in range(0, len(text), self.SIZE)]
+
+    def embed_documents(self, texts):
+        self.embedded += texts
+        return [
+            np.stack([self._embed(text[a:b]) for a, b in self.part_spans(text)]) for text in texts
+        ]
+
 
 def hang(name, content):
     """Stands in for a parser that never returns. Runs in another process."""

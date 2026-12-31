@@ -1,3 +1,5 @@
+import { isStored } from './files.js'
+
 const OFFLINE = 'The server is not responding. Start it with "cmatch serve" and try again.'
 
 export async function request(path, options) {
@@ -12,7 +14,8 @@ export async function request(path, options) {
   const body = await response.json().catch(() => null)
   if (response.ok && body) return body
   // Validation errors from FastAPI hold a list instead of a message.
-  if (typeof body?.detail === 'string') throw new Error(body.detail)
+  if (typeof body?.detail === 'string')
+    throw Object.assign(new Error(body.detail), { status: response.status })
   throw new Error(response.status >= 500 && !body ? OFFLINE : 'The request was not valid.')
 }
 
@@ -23,6 +26,39 @@ export async function readText(file, signal) {
   const form = new FormData()
   form.append('file', file)
   return (await request('/api/text', { method: 'POST', body: form, signal })).text
+}
+
+const BUSY_WAIT_MS = 2000
+const BUSY_TRIES = 5
+
+/**
+ * The text of a ranked resume in passages, each with how strongly it raises the meaning score: 0, 1
+ * or 2. The server explains few resumes at a time, so this waits for its turn.
+ */
+export async function explainResume(file, jobDescription, signal) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      const { passages } = await request(...explainRequest(file, jobDescription, signal))
+      return passages
+    } catch (error) {
+      if (error.status !== 503 || attempt === BUSY_TRIES) throw error
+      await new Promise((resolve) => setTimeout(resolve, BUSY_WAIT_MS))
+      signal.throwIfAborted()
+    }
+  }
+}
+
+function explainRequest(file, jobDescription, signal) {
+  if (isStored(file)) {
+    const body = JSON.stringify({ job_description: jobDescription })
+    const headers = { 'Content-Type': 'application/json' }
+    const path = `/api/pools/${file.poolId}/resumes/${file.id}/explain`
+    return [path, { method: 'POST', headers, body, signal }]
+  }
+  const form = new FormData()
+  form.append('job_description', jobDescription)
+  form.append('file', file)
+  return ['/api/explain', { method: 'POST', body: form, signal }]
 }
 
 /** The first lines of a resume in a saved pool, or its full text. */

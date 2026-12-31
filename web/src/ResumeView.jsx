@@ -1,12 +1,52 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { readStoredFile, readStoredText, readText } from './api.js'
+import { explainResume, readStoredFile, readStoredText, readText } from './api.js'
 import Cross from './Cross.jsx'
 import FileName from './FileName.jsx'
 import { isPdf, isStored, isText } from './files.js'
+import MarkedText from './MarkedText.jsx'
+import Reason from './Reason.jsx'
 
 const LOADING = { state: 'loading' }
 
-function ResumeText({ file }) {
+const NO_WORDS = new Set()
+
+/** Without the empty lines at the start and end of a file. */
+function trimPassages(passages) {
+  const first = passages.findIndex(({ text }) => text.trim() !== '')
+  const last = passages.findLastIndex(({ text }) => text.trim() !== '')
+  return passages.slice(first, last + 1).map((passage, index, { length }) => {
+    let { text } = passage
+    if (index === 0) text = text.trimStart()
+    if (index === length - 1) text = text.trimEnd()
+    return { ...passage, text }
+  })
+}
+
+/** The passages of a ranked resume, or how far that is. Nothing to do without a meaning score. */
+function useMeaning(file, reason) {
+  const jobDescription = reason?.result.semantic_score == null ? null : reason.jobDescription
+  const [meaning, setMeaning] = useState(LOADING)
+  useEffect(() => {
+    if (jobDescription === null) return undefined
+    const controller = new AbortController()
+    const { signal } = controller
+    setMeaning(LOADING)
+    explainResume(file, jobDescription, signal)
+      .then((found) => {
+        if (signal.aborted) return
+        const state = found.some(({ strength }) => strength > 0) ? 'found' : 'none'
+        setMeaning({ state, passages: trimPassages(found) })
+      })
+      .catch((error) => !signal.aborted && setMeaning({ state: 'error', message: error.message }))
+    return () => controller.abort()
+  }, [file, jobDescription])
+  return meaning
+}
+
+/** `reason` holds the result of a ranking and its job description. Without it, nothing is marked. */
+function ResumeText({ file, reason }) {
+  const meaning = useMeaning(file, reason)
+  const [shown, setShown] = useState({ keyword: true, meaning: true })
   const [content, setContent] = useState(LOADING)
   useEffect(() => {
     const controller = new AbortController()
@@ -40,10 +80,28 @@ function ResumeText({ file }) {
     )
   }
   if (content.text === '') return <p className="view-message quiet">This file has no text.</p>
+  const passages =
+    shown.meaning && meaning.passages ? meaning.passages : [{ text: content.text, strength: 0 }]
+  const keywords =
+    reason && shown.keyword
+      ? new Set(reason.result.words.map(({ word }) => word.toLowerCase()))
+      : NO_WORDS
   return (
-    <div className="view-paper">
-      <p>{content.text}</p>
-    </div>
+    <>
+      {reason && (
+        <Reason
+          result={reason.result}
+          meaning={meaning}
+          shown={shown}
+          onSwitch={(kind) => setShown((now) => ({ ...now, [kind]: !now[kind] }))}
+        />
+      )}
+      <div className="view-paper">
+        <p>
+          <MarkedText passages={passages} keywords={keywords} />
+        </p>
+      </div>
+    </>
   )
 }
 
@@ -107,12 +165,32 @@ function DeleteButton({ onDelete }) {
   )
 }
 
-/** One resume in full. A PDF keeps its layout if the browser can show it; the rest is text. */
-export default function ResumeView({ file, onClose, onDelete }) {
+function PageSwitch({ original, onChange }) {
+  return (
+    <div className="view-switch">
+      <div className="segments" role="group" aria-label="Show this resume as">
+        <button type="button" aria-pressed={!original} onClick={() => onChange(false)}>
+          Marked text
+        </button>
+        <button type="button" aria-pressed={original} onClick={() => onChange(true)}>
+          Original
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * One resume in full. After a ranking it is text with marks that show why it ranks there. A PDF
+ * keeps its layout if the browser can show it, after a ranking on request.
+ */
+export default function ResumeView({ file, reason, onClose, onDelete }) {
   const dialog = useRef(null)
   const close = useRef(null)
   const title = useId()
-  const pages = isPdf(file) && navigator.pdfViewerEnabled
+  const [original, setOriginal] = useState(false)
+  const hasPages = isPdf(file) && navigator.pdfViewerEnabled
+  const pages = hasPages && (original || !reason)
 
   useEffect(() => {
     if (dialog.current.open) return
@@ -148,7 +226,8 @@ export default function ResumeView({ file, onClose, onDelete }) {
           </button>
         </div>
       </div>
-      {pages ? <PdfPages file={file} /> : <ResumeText file={file} />}
+      {hasPages && reason && <PageSwitch original={original} onChange={setOriginal} />}
+      {pages ? <PdfPages file={file} /> : <ResumeText file={file} reason={reason} />}
     </dialog>
   )
 }

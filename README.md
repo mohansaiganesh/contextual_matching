@@ -147,10 +147,10 @@ Measured on a laptop with an RTX 4060 (8 GB), with made-up resumes and `scripts/
 
 | | Time |
 | --- | --- |
-| Ranking a pool of 5,000 resumes, one user | half under 13 ms, 95% under 18 ms |
-| The same with 20 users at once | half under 96 ms, 95% under 129 ms |
-| 20 users ranking while resumes are being added | half under 166 ms, 95% under 259 ms |
-| Adding resumes, once per resume | about 48 per second, so 5,000 take 105 seconds |
+| Ranking a pool of 5,000 resumes, one user | half under 12 ms, 95% under 17 ms |
+| The same with 20 users at once | half under 94 ms, 95% under 132 ms |
+| 20 users ranking while resumes are being added | half under 167 ms, 95% under 233 ms |
+| Adding resumes, once per resume | about 44 per second, so 5,000 take 114 seconds |
 
 Without a GPU, 20 users rank a small pool in about 1.2 seconds, but adding takes more than half a second per resume, so thousands of resumes need close to an hour.
 
@@ -200,6 +200,7 @@ Without a GPU, 20 users rank a small pool in about 1.2 seconds, but adding takes
 
 - ✅ **Combined ranking:** keyword and meaning scores are merged into one order, and each resume shows both parts.
 - ✅ **Saved pools:** add up to 20,000 resumes once and rank them as often as you like. You can rank while resumes are still being added, and adding continues after a restart.
+- ✅ **Shows why a resume ranks where it does:** open a ranked resume to see the matching keywords in amber and the sentences that raise the meaning score most in blue.
 - ✅ **Several users at once:** one worker owns the model and serves rankings before new resumes. When too many people wait, the server says so instead of slowing down for everyone.
 - ✅ **Says when nobody fits:** if even the best resume is far from the field of the job, a notice says so. It needs a job description of at least 50 words, and it cannot tell a wrong IT role from the right one.
 - ✅ **Three ways to sort:** in the web page, reorder a finished ranking by Combined, Keywords or Meaning without running it again.
@@ -397,7 +398,7 @@ contextual_matching
 ┃ ┣ 📂 data                      # corpus reader, dataset builders, PyTorch dataset
 ┃ ┣ 📂 evaluation                # metrics and benchmark
 ┃ ┣ 📂 models                    # dual encoder, contrastive loss, local model loading
-┃ ┣ 📂 retrieval                 # BM25, DPR, MiniLM and combined scorers
+┃ ┣ 📂 retrieval                 # BM25, DPR, MiniLM and combined scorers, and what they come from
 ┃ ┣ 📂 training                  # training loop
 ┃ ┣ 📜 api.py, middleware.py     # FastAPI app, size limit and request log
 ┃ ┣ 📜 cli.py                    # cmatch commands
@@ -455,6 +456,17 @@ contextual_matching
 3. Drop resumes anywhere on the page, or press **Choose files**. Use at least three, because keyword matching needs a few resumes to tell which words are distinctive.
 4. Press **Rank**. The first run takes longer because it also loads the model.
 5. Switch the order between **Combined**, **Keywords** and **Meaning**, and click a resume, on its sheet or in the list, to read it in full.
+
+### Why a resume ranks there
+
+A resume that is opened after a ranking is marked in two colors. The two buttons above the text hide or show each of them.
+
+- **Amber words** are in the job description too. Capitals and punctuation do not matter, but "test" does not match "tests". Filler words such as "and" do not count. The line above the text names the strongest words.
+- **Blue sentences** raise the meaning score most, the darker ones more. The model reads a resume as a whole and does not match single words, so this is an estimate: up to 256 versions of the resume, each without some of its sentences, are compared with the job description. It takes one to three seconds on a GPU, and up to about 15 without one.
+
+The blue can fall on a name or a contact line. The model does react to those, which is one more reason not to use the scores for hiring decisions. On 17 made-up resumes, removing the blue sentences lowered the similarity by 0.028 on average, and removing random sentences of the same length changed it by 0.001.
+
+A PDF opens as marked text, and **Original** shows its pages.
 
 For more than 50 resumes, drop them all at once and press **Save resumes in a pool**, or create a pool first under **Saved pools**. You can rank as soon as the first resumes are read.
 
@@ -522,7 +534,7 @@ There is no fixed roadmap. These are the open gaps that the current limits point
 
 - ⚖️ Check the rankings for bias.
 - 🔐 Add a login and rate limits, which are needed before others can use the server.
-- 🔍 Show why a resume ranks high: the sentence that matched best, and the job requirements without a match.
+- 🔍 Show which job requirements have no match in a resume.
 - 🔤 Match different forms of a word, such as "test" and "tests".
 - 📚 Find out whether the meaning score should weigh less in large pools, where keywords alone do as well.
 - 📏 Show an error range next to each benchmark percentage.

@@ -25,6 +25,10 @@ class Embedder(Protocol):
         """For every resume, one row of length 1 per part of it."""
         ...
 
+    def part_spans(self, text: str) -> list[tuple[int, int]]:
+        """Where each of these parts starts and ends in the text of one resume."""
+        ...
+
 
 def combine_parts(similarities: np.ndarray, starts: np.ndarray) -> np.ndarray:
     """One score per resume: the mean of its first and its best part.

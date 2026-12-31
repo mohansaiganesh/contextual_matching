@@ -16,6 +16,7 @@ FILLER_WORDS = frozenset(
 _NO_FILLER = "IT"
 
 # Around a word. Inside it, as in "Node.js" and "CI/CD", they stay, and "C++" and "C#" keep theirs.
+# The page repeats this rule in web/src/words.js.
 PUNCTUATION = ".,;:!?()[]{}\"'“”‘’-–—/&|•*"
 
 
@@ -34,3 +35,12 @@ def _plain(word: str) -> str | None:
 def plain_words(text: str) -> list[str]:
     """The words of a text without capitals, punctuation around them and filler words."""
     return [plain for word in text.split() if (plain := _plain(word))]
+
+
+def spellings(text: str) -> dict[str, str]:
+    """For each of the ``plain_words`` of a text, how it is first written there."""
+    found: dict[str, str] = {}
+    for word in text.split():
+        if plain := _plain(word):
+            found.setdefault(plain, bare(word))
+    return found

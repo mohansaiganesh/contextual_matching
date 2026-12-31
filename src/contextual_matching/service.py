@@ -28,11 +28,20 @@ from .ingest import Ingestor
 from .pool_index import PoolIndexes
 from .reader import DocumentReader
 from .retrieval.base import Scorer, rank_indices
-from .retrieval.bm25 import BM25Scorer
+from .retrieval.bm25 import BM25Scorer, KeywordIndex
+from .retrieval.explain import (
+    MAX_SECONDS,
+    MatchedWord,
+    Passage,
+    matched_words,
+    passage_effects,
+    split_passages,
+    strengths,
+)
 from .retrieval.hybrid import HybridScorer, scale_by_max
-from .retrieval.words import plain_words
+from .retrieval.words import plain_words, spellings
 from .store import Pool, PoolStore
-from .worker import ModelWorker
+from .worker import BusyError, ModelWorker
 
 log = logging.getLogger(__name__)
 
@@ -43,6 +52,9 @@ ORDERS = ("score", "keyword_score", "semantic_score")
 MIN_BM25_DOCUMENTS = 3
 # Embedded job descriptions that are kept, so that the next page of a ranking is quick.
 KEPT_QUERIES = 256
+# The same for resumes that were explained, and how many are explained at the same time.
+KEPT_EXPLANATIONS = 256
+MAX_EXPLAINING = 2
 
 NO_MODEL = "The semantic model is not installed, so this ranking uses keywords only."
 FEW_RESUMES = f"Keyword matching needs at least {MIN_BM25_DOCUMENTS} resumes to be meaningful."
@@ -66,6 +78,8 @@ class RankedResume:
     score: float
     keyword_score: float | None
     semantic_score: float | None
+    # What the keyword score comes from, strongest first.
+    words: list[MatchedWord] = field(default_factory=list)
     # Only for resumes in a saved pool.
     id: int | None = None
     size: int | None = None
@@ -138,6 +152,9 @@ class RankingService:
         self.reader = reader or DocumentReader()
         self._model_id: str | None = None
         self._queries: OrderedDict[bytes, np.ndarray] = OrderedDict()
+        # Holds how strongly each passage is marked, and none of the text.
+        self._explained: OrderedDict[bytes, list[int]] = OrderedDict()
+        self._explaining = threading.BoundedSemaphore(MAX_EXPLAINING)
         self._lock = threading.Lock()
         self._store = self._indexes = self._ingestor = None
         if pools_file:
@@ -201,19 +218,22 @@ class RankingService:
         query, method, notices = self._check(job_description, method, len(resumes))
         timer = _Timer()
         documents = [clean_text(text) for _, text in resumes]
-        keyword = similarity = None
+        keyword = similarity = keywords = None
         if method != "dense":
             with timer("keywords"):
-                keyword = BM25Scorer(plain_words).score(query, documents)
+                keywords = KeywordIndex(documents, plain_words)
+                keyword = keywords.score(query)
         if method != "bm25":
             with timer("model"):
                 similarity = self.worker.score(query, documents)
         if _is_weak(query, similarity):
             notices.append(WEAK_MATCH)
         scores = self._scale(keyword, similarity)
+        rows = list(scores.results("score", None, 0))
+        words = _words(keywords, query, rows)
         results = [
-            RankedResume(rank, resumes[index][0], *_values(scores, index))
-            for rank, index in scores.results("score", None, 0)
+            RankedResume(rank, resumes[at][0], *_values(scores, at), found)
+            for (rank, at), found in zip(rows, words, strict=True)
         ]
         return Ranking(method, results, notices, len(resumes), timer.steps)
 
@@ -271,13 +291,79 @@ class RankingService:
         if _is_weak(query, similarity):
             notices.append(WEAK_MATCH)
         scores = self._scale(keyword, similarity)
+        rows = list(scores.results(order, limit, offset))
+        words = _words(None if keyword is None else index.keywords, query, rows)
         results = [
             RankedResume(
-                rank, index.names[at], *_values(scores, at), index.ids[at], index.sizes[at]
+                rank,
+                index.names[at],
+                *_values(scores, at),
+                found,
+                index.ids[at],
+                index.sizes[at],
             )
-            for rank, at in scores.results(order, limit, offset)
+            for (rank, at), found in zip(rows, words, strict=True)
         ]
         return Ranking(method, results, notices, len(index), timer.steps)
+
+    def explain(self, job_description: str, text: str) -> list[Passage]:
+        """The whole text of a resume in passages, with those marked that raise its meaning score.
+
+        Without a model, no passage is marked.
+        """
+        query = clean_text(job_description)
+        if not query:
+            raise ValueError("The job description is empty.")
+        pieces = split_passages(text)
+        if not self.model_available:
+            return [Passage(piece, 0) for piece in pieces]
+        key = hashlib.sha256(repr((query, text)).encode("utf-8", "replace")).digest()
+        with self._lock:
+            marked = self._explained.get(key)
+            if marked is not None:
+                self._explained.move_to_end(key)
+        if marked is None:
+            if not self._explaining.acquire(blocking=False):
+                raise BusyError("Other resumes are being explained. Try again in a moment.")
+            try:
+                marked = strengths(self._effects(query, text, pieces))
+            finally:
+                self._explaining.release()
+            with self._lock:
+                self._explained[key] = marked
+                while len(self._explained) > KEPT_EXPLANATIONS:
+                    self._explained.popitem(last=False)
+        return [Passage(piece, mark) for piece, mark in zip(pieces, marked, strict=True)]
+
+    def _effects(self, query: str, text: str, pieces: list[str]) -> np.ndarray:
+        """How much each piece raises the similarity between the job description and the resume."""
+        question = self._embed_query(query)
+        vectors, spans = self.worker.in_background(
+            lambda model: (model.embed_documents([text])[0], model.part_spans(text))
+        )
+
+        def compare(texts: list[str]) -> np.ndarray:
+            parts = self.worker.in_background(lambda model: model.embed_documents(texts))
+            return np.array([part[0] @ question for part in parts])
+
+        ends = np.cumsum([len(piece) for piece in pieces])
+        effects = np.zeros(len(pieces))
+        # The score is the mean of the first and the best part, so no other part matters.
+        used = [0, int(np.argmax(vectors @ question))]
+        for number in set(used):
+            start, end = spans[number]
+            inside = [
+                at
+                for at, piece in enumerate(pieces)
+                if ends[at] > start and ends[at] - len(piece) < end
+            ]
+            texts = [
+                text[max(start, ends[at] - len(pieces[at])) : min(end, ends[at])] for at in inside
+            ]
+            share = used.count(number) / len(used)
+            seconds = MAX_SECONDS / len(set(used))
+            effects[inside] += share * passage_effects(texts, compare, seconds)
+        return effects
 
     def _check(self, job_description: str, method: str, count: int) -> tuple[str, str, list[str]]:
         """The cleaned job description, the method that can be used, and notices about it."""
@@ -327,6 +413,17 @@ class _Timer:
         start = time.perf_counter()
         yield
         self.steps[step] = round((time.perf_counter() - start) * 1000, 1)
+
+
+def _words(
+    keywords: KeywordIndex | None, query: str, rows: list[tuple[int, int]]
+) -> list[list[MatchedWord]]:
+    """For each ``(rank, position)``, the words its keyword score comes from."""
+    if keywords is None:
+        return [[] for _ in rows]
+    spelled = spellings(query)
+    contributions = keywords.contributions(query, [at for _, at in rows])
+    return [matched_words(found, spelled) for found in contributions]
 
 
 def _values(scores: _Scores, index: int) -> tuple[float, float | None, float | None]:

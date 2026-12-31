@@ -68,6 +68,21 @@ class DenseScorer:
         embeddings = self._embed(self.model.context_encoder, self.context_tokenizer, kept)
         return np.split(embeddings, np.cumsum(counts)[:-1])
 
+    def part_spans(self, text: str) -> list[tuple[int, int]]:
+        """Where each part of a resume starts and ends in ``text``, as embedded above."""
+        offsets = self.context_tokenizer(
+            text,
+            max_length=MAX_LENGTH,
+            truncation=True,
+            stride=PART_OVERLAP if self.whole else 0,
+            return_overflowing_tokens=self.whole,
+            return_offsets_mapping=True,
+        )["offset_mapping"]
+        parts = offsets[:MAX_PARTS] if self.whole else [offsets]
+        # Special tokens have the empty offset (0, 0).
+        real = [[span for span in part if span[1] > span[0]] for part in parts]
+        return [(part[0][0], part[-1][1]) if part else (0, 0) for part in real]
+
     @torch.inference_mode()
     def _embed(self, encoder, tokenizer, token_ids: list[list[int]]) -> np.ndarray:
         self.model.eval()

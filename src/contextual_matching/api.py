@@ -41,6 +41,10 @@ class NewPool(BaseModel):
     days: int = Field(POOL_DAYS, ge=1, le=MAX_POOL_DAYS)
 
 
+class ExplainRequest(BaseModel):
+    job_description: str
+
+
 class PoolRequest(BaseModel):
     job_description: str
     method: str = "hybrid"
@@ -100,7 +104,7 @@ def create_app(
         job_description: Annotated[str, Form()],
         files: Annotated[list[UploadFile], File()],
         method: Annotated[str, Form()] = "hybrid",
-    ) -> dict:
+    ) -> Response:
         _check_description(job_description)
         if len(files) > MAX_FILES:
             raise HTTPException(413, f"Upload at most {MAX_FILES} resumes at a time.")
@@ -117,19 +121,37 @@ def create_app(
             ranking = service.rank(job_description, resumes, method)
         except ValueError as error:
             raise HTTPException(422, str(error)) from error
-        return {**_ranking(request, ranking), "skipped": skipped}
+        return _ranking(request, ranking, skipped=skipped)
 
     @app.post("/api/text")
     def text(file: Annotated[UploadFile, File()]) -> dict:
         """The text of one resume, for files that the browser cannot show itself."""
+        return {"text": read_file(file)}
+
+    def read_file(file: UploadFile) -> str:
         name = file.filename or "resume"
         content = file.file.read(MAX_FILE_BYTES + 1)
         if len(content) > MAX_FILE_BYTES:
             raise HTTPException(413, f"{name}: larger than {MAX_FILE_BYTES // 1024**2} MB.")
         try:
-            return {"text": service.reader.read(name, content)}
+            return service.reader.read(name, content)
         except DocumentError as error:
             raise HTTPException(422, str(error)) from error
+
+    @app.post("/api/explain")
+    def explain(
+        job_description: Annotated[str, Form()], file: Annotated[UploadFile, File()]
+    ) -> dict:
+        """The text of one resume, with the passages marked that raise its meaning score."""
+        _check_description(job_description)
+        return passages(job_description, read_file(file))
+
+    def passages(job_description: str, text: str) -> dict:
+        try:
+            found = service.explain(job_description, text)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+        return {"passages": [asdict(passage) for passage in found]}
 
     @app.get("/api/pools")
     def pools() -> list[dict]:
@@ -177,7 +199,7 @@ def create_app(
         return [asdict(resume) for resume in service.store.resumes(pool_id, limit, offset, failed)]
 
     @app.post("/api/pools/{pool_id}/rank")
-    def rank_pool(request: Request, pool_id: str, wanted: PoolRequest) -> dict:
+    def rank_pool(request: Request, pool_id: str, wanted: PoolRequest) -> Response:
         _check_description(wanted.job_description)
         try:
             ranking = service.rank_pool(
@@ -196,6 +218,12 @@ def create_app(
     def resume_text(pool_id: str, resume_id: int) -> dict:
         service.pool(pool_id)
         return {"text": service.store.text(pool_id, resume_id) or ""}
+
+    @app.post("/api/pools/{pool_id}/resumes/{resume_id}/explain")
+    def explain_resume(pool_id: str, resume_id: int, wanted: ExplainRequest) -> dict:
+        _check_description(wanted.job_description)
+        service.pool(pool_id)
+        return passages(wanted.job_description, service.store.text(pool_id, resume_id) or "")
 
     @app.get("/api/pools/{pool_id}/resumes/{resume_id}/file")
     def resume_file(pool_id: str, resume_id: int) -> Response:
@@ -238,10 +266,22 @@ def _read_uploads(files: Sequence[UploadFile]) -> tuple[list[tuple[str, bytes]],
     return named, skipped
 
 
-def _ranking(request: Request, ranking: Ranking) -> dict:
-    body = asdict(ranking)
-    request.scope["timings"] = body.pop("timings")
-    return body
+def _ranking(request: Request, ranking: Ranking, **more) -> JSONResponse:
+    request.scope["timings"] = ranking.timings
+    # Each row holds many words. This takes a tenth of the time of `asdict` and a plain return.
+    results = [
+        {**vars(result), "words": [vars(word) for word in result.words]}
+        for result in ranking.results
+    ]
+    return JSONResponse(
+        {
+            "method": ranking.method,
+            "results": results,
+            "notices": ranking.notices,
+            "total": ranking.total,
+            **more,
+        }
+    )
 
 
 def _pool(pool: Pool) -> dict:

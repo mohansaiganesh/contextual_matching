@@ -36,6 +36,10 @@
   --ink: #1f1b16;
   --muted-ink: #5e554a;
   --paper-edge: rgb(31 27 22 / 0.22);
+  --keyword-mark: light-dark(#ffe3ab, #f5cf8a);
+  --keyword-line: #a85805;
+  --meaning-mark: light-dark(#d3e1ff, #bdd0f2);
+  --meaning-mark-strong: light-dark(#a4c2ff, #8fb2f0);
   --shadow: light-dark(rgb(23 23 23 / 0.24), rgb(0 0 0 / 0.7));
   --backdrop: light-dark(rgb(23 23 23 / 0.4), rgb(0 0 0 / 0.65));
   --float-shadow: 0 8px 24px light-dark(rgb(0 0 0 / 0.12), rgb(0 0 0 / 0.5));
@@ -1371,6 +1375,97 @@ html:has(.view[open]) {
   max-width: 65ch;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* Why a resume ranks where it does. Keywords also have a line, so they do not depend on color. */
+
+.view-switch,
+.reason {
+  flex: none;
+  padding: var(--space-4) var(--space-6);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.view-switch .segments {
+  width: fit-content;
+}
+
+.reason {
+  display: grid;
+  gap: var(--space-3);
+  font-size: var(--small);
+}
+
+.reason-line {
+  display: grid;
+  grid-template-columns: 11rem 1fr;
+  gap: var(--space-1) var(--space-4);
+  align-items: center;
+}
+
+.reason-line button {
+  justify-content: flex-start;
+  padding: var(--space-2) var(--space-3);
+  border-color: var(--hairline);
+  border-radius: var(--radius);
+}
+
+.reason-line button:hover {
+  border-color: var(--control-border);
+}
+
+.reason-line button:active {
+  border-color: var(--text);
+}
+
+.reason-line button[aria-pressed='true'] {
+  background: var(--raised);
+  border-color: var(--control-border);
+}
+
+.reason-line button[aria-pressed='false'] .mark {
+  opacity: 0.4;
+}
+
+.reason-score {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (width < 36rem) {
+  .reason-line {
+    grid-template-columns: 1fr;
+  }
+}
+
+.view-paper mark {
+  color: inherit;
+  border-radius: 2px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.view-paper mark.keyword {
+  background: var(--keyword-mark);
+  box-shadow: inset 0 -2px var(--keyword-line);
+}
+
+.view-paper mark.meaning {
+  background: var(--meaning-mark);
+}
+
+.view-paper mark.meaning.strong {
+  background: var(--meaning-mark-strong);
+}
+
+/* Browsers do not tell screen readers about marks. */
+.view-paper mark.meaning::before {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  content: 'Raises the meaning score: ';
 }
 
 /* Motion */

@@ -323,6 +323,7 @@ export default function App() {
               key={openPool.id}
               headingRef={heading}
               state={pool}
+              jobDescription={jobDescription}
               error={errorMessage}
               onRank={() => submit()}
               onOrder={(nextOrder) => pool.rank(jobDescription, { nextOrder })}
@@ -354,6 +355,7 @@ export default function App() {
               files={files}
               usableCount={usable.length}
               ranking={status.state === 'done' ? status.ranking : null}
+              jobDescription={jobDescription}
               order={order}
               loading={status.state === 'loading'}
               failed={status.source === 'ranking'}

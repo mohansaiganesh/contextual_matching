@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { keyOf } from './files.js'
 import { listResumes, PAGE } from './pools.js'
 import { ColumnNames, FileButton, Footnote, OrderControl, Row } from './ResumeList.jsx'
+import { reasonFor } from './ranking.js'
 import ResumeView from './ResumeView.jsx'
 import { deletedOn, poolSize } from './SavedPools.jsx'
 import { Mark } from './ScoreScale.jsx'
@@ -93,6 +94,7 @@ function uploadNote(upload) {
 export default function PoolView({
   headingRef,
   state,
+  jobDescription,
   error,
   onRank,
   onOrder,
@@ -219,6 +221,7 @@ export default function PoolView({
       {viewed && (
         <ResumeView
           file={viewed}
+          reason={reasonFor(viewed, rows, jobDescription)}
           onClose={() => setViewed(null)}
           onDelete={async () => {
             await state.removeResume(viewed)

@@ -1,8 +1,11 @@
+import re
+from pathlib import Path
+
 import numpy as np
 import pytest
 
 from contextual_matching.retrieval.bm25 import BM25Scorer, KeywordIndex
-from contextual_matching.retrieval.words import plain_words
+from contextual_matching.retrieval.words import PUNCTUATION, plain_words, spellings
 from contextual_matching.service import RankingService
 
 
@@ -20,6 +23,10 @@ from contextual_matching.service import RankingService
 )
 def test_words_of_the_app(text, words):
     assert plain_words(text) == words
+
+
+def test_a_word_is_shown_as_it_is_first_written():
+    assert spellings("the (AWS), aws and Git.") == {"aws": "AWS", "git": "Git"}
 
 
 def test_the_rule_reaches_the_index_and_its_extensions():
@@ -40,5 +47,11 @@ def test_texts_without_a_useful_word_can_be_ranked(tmp_path):
     full = [("a.txt", "Python"), ("b.txt", "Java"), ("c.txt", "and")]
     for job, resumes in (("and the", full), ("Python", empty), ("and", empty)):
         results = ranker.rank(job, resumes).results
-        assert [r.score for r in results] == [0] * 3
+        assert [(r.score, r.words) for r in results] == [(0, [])] * 3
     assert ranker.rank("PYTHON!", full).results[0].name == "a.txt"
+
+
+def test_the_page_uses_the_same_punctuation():
+    page = Path(__file__).parents[1] / "web" / "src" / "words.js"
+    signs = re.search(r"START = /\^\[(.*)\]\+/", page.read_text(encoding="utf-8"))[1]
+    assert set(signs.replace("\\", "")) == set(PUNCTUATION)

@@ -90,6 +90,10 @@ decoration. The shape repeats what the color says, so use the `Mark` component a
 | `--ink` | `#1f1b16` | `#1f1b16` | File name on a sheet, text in the resume view |
 | `--muted-ink` | `#5e554a` | `#5e554a` | Resume text on a sheet |
 | `--paper-edge` | `rgb(31 27 22 / 0.22)` | `rgb(31 27 22 / 0.22)` | Edge that keeps crowded sheets apart |
+| `--keyword-mark` | `#ffe3ab` | `#f5cf8a` | Behind a matching keyword in the resume view |
+| `--keyword-line` | `#a85805` | `#a85805` | Line under it |
+| `--meaning-mark` | `#d3e1ff` | `#bdd0f2` | Behind a sentence that raises the meaning score |
+| `--meaning-mark-strong` | `#a4c2ff` | `#8fb2f0` | The same for the strongest sentences |
 | `--shadow` | `rgb(23 23 23 / 0.24)` | `rgb(0 0 0 / 0.7)` | Shadow of a sheet on the floor |
 
 Warm colors belong to paper. The interface around it stays neutral grey.
@@ -214,6 +218,7 @@ below it.
 | Icon | 16px line icon with a 1.5 stroke in the text color. An icon without text needs `aria-label` and `title` |
 | Row | Position, name, details, scale, score, remove. Pointing at a row or focusing it lifts its sheet, and pointing at a sheet highlights its row. The file name is a button that covers the row and opens the resume, except for a file that is too large or of the wrong type |
 | Resume view, `ResumeView` | A modal `<dialog>` with one resume in full, on a solid surface because it is for reading. TXT and DOCX are text on paper. A PDF is in the browser's own viewer, or text if there is none. Closes with its button, Escape or a click outside. Rows do not slide while it is open, because they would be drawn in front of it |
+| Reasons, `Reason` and `MarkedText` | Only after a ranking, in the resume view. One line per score: a button that shows or hides its marks, and what the score comes from. Keywords have an amber tint and a line, sentences a blue tint without one, so the two differ without color. Amber appears at once; blue follows when the server has found it, and nothing moves. A ranked PDF opens as marked text, and "Original" shows its pages |
 | Saved pools, `SavedPools` | A list of names that open a pool, and a field to make one. Says that resumes are stored, and until when |
 | Open pool, `PoolView` | Like the resume list, for thousands of resumes. Shows 50 rows and "Show 50 more". Only the first 50 rows slide. Rows have no remove button; a resume is deleted from its full view |
 | Progress, `.progress` | One bar for sending and reading, with the numbers below it. Ranking works before it is full |

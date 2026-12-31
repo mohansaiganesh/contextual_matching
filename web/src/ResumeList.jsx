@@ -3,7 +3,7 @@ import Cross from './Cross.jsx'
 import FileName from './FileName.jsx'
 import { ACCEPTED, fileProblem, formatSize, keyOf, MAX_FILE_MB, MAX_FILES } from './files.js'
 import NumberField from './NumberField.jsx'
-import { buildRows, generalNotices, ORDERS } from './ranking.js'
+import { buildRows, generalNotices, ORDERS, reasonFor } from './ranking.js'
 import ResumeView from './ResumeView.jsx'
 import SavedPools from './SavedPools.jsx'
 import { MAX_SAMPLES, SAMPLE_COUNTS } from './samples.js'
@@ -259,6 +259,7 @@ export default function ResumeList({
   files,
   usableCount,
   ranking,
+  jobDescription,
   order,
   loading,
   failed,
@@ -277,6 +278,7 @@ export default function ResumeList({
   const rows = buildRows(files, ranking, order)
   const onStage = rows.filter((row) => (ranking ? row.result : fileProblem(row.file) === null))
   const notices = ranking ? generalNotices(files, ranking) : []
+  const reason = viewed && reasonFor(viewed, rows, jobDescription)
   return (
     <>
       <div className="list-top">
@@ -367,7 +369,7 @@ export default function ResumeList({
         {ranking && <Footnote />}
       </div>
 
-      {viewed && <ResumeView file={viewed} onClose={() => setViewed(null)} />}
+      {viewed && <ResumeView file={viewed} reason={reason} onClose={() => setViewed(null)} />}
     </>
   )
 }

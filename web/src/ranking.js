@@ -1,3 +1,5 @@
+import { keyOf } from './files.js'
+
 // Each order sorts by one field of a result from the API.
 export const ORDERS = [
   { id: 'score', name: 'Combined' },
@@ -31,6 +33,12 @@ export function buildRows(files, ranking, order) {
     ...ranked,
     ...rows.filter((row) => !row.result).map((row) => ({ ...row, position: null })),
   ]
+}
+
+/** What a resume that is opened needs to explain its place, or null if it has none. */
+export function reasonFor(file, rows, jobDescription) {
+  const result = rows.find((row) => keyOf(row.file) === keyOf(file))?.result
+  return result ? { result, jobDescription } : null
 }
 
 /** Messages that do not belong to a single row. */

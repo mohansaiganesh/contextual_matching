@@ -65,6 +65,10 @@ class ModelWorker:
         job = _Job(run=lambda model: model.embed_documents(texts))
         return self._submit(job, self._background)
 
+    def in_background(self, run: Callable[[object], object]):
+        """The result of ``run(model)``, which waiting rankings may overtake. Keep it short."""
+        return self._submit(_Job(run=run), self._background)
+
     def close(self) -> None:
         """Finish the current work and refuse everything else."""
         with self._changed:

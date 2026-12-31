@@ -97,6 +97,21 @@ class KeywordIndex:
                 scores[self._positions[part]] += self._weights[part]
         return scores
 
+    def contributions(self, query: str, positions: Sequence[int]) -> list[dict[str, float]]:
+        """For each of these documents, what the words of the query add. They sum to its score."""
+        wanted = np.asarray(positions, dtype=np.int32)
+        found: list[dict[str, float]] = [{} for _ in positions]
+        for word, count in Counter(self._split(query)).items():
+            number = self._vocabulary.get(word, self._size)
+            if number < self._size:
+                start, end = self._starts[number], self._starts[number + 1]
+                # The positions of one word are in ascending order.
+                at = start + np.searchsorted(self._positions[start:end], wanted)
+                at = np.minimum(at, end - 1)
+                for row in np.flatnonzero(self._positions[at] == wanted).tolist():
+                    found[row][word] = float(count * self._weights[at[row]])
+        return found
+
 
 class BM25Scorer:
     """Word statistics come only from the documents being ranked."""
