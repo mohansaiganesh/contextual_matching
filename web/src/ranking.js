@@ -15,15 +15,26 @@ const skipReason = (file, skipped) => {
   return skipped.find((message) => message.startsWith(prefix))?.slice(prefix.length) ?? null
 }
 
-/** One row per file. Ranked files come first, best to worst; ties keep the order of `files`. */
-export function buildRows(files, ranking, order) {
-  if (!ranking) return files.map((file) => ({ file, result: null, position: null, skipped: null }))
+/**
+ * One row per file. Ranked files come first, best to worst; ties keep the order of `files`.
+ * `checks` says by the name of a file how it compares with the filters.
+ */
+export function buildRows(files, ranking, order, checks) {
+  if (!ranking)
+    return files.map((file) => ({
+      file,
+      result: null,
+      position: null,
+      skipped: null,
+      check: null,
+    }))
 
   const byName = new Map(ranking.results.map((result) => [result.name, result]))
   const rows = files.map((file) => ({
     file,
     result: byName.get(uploadedName(file)) ?? null,
     skipped: skipReason(file, ranking.skipped),
+    check: checks?.[uploadedName(file)] ?? null,
   }))
   const ranked = rows
     .filter((row) => row.result)
@@ -35,10 +46,14 @@ export function buildRows(files, ranking, order) {
   ]
 }
 
-/** What a resume that is opened needs to explain its place, or null if it has none. */
-export function reasonFor(file, rows, jobDescription) {
-  const result = rows.find((row) => keyOf(row.file) === keyOf(file))?.result
-  return result ? { result, jobDescription } : null
+/**
+ * What a resume that is opened needs to explain its place, or null if it has none. `query` is what
+ * it was ranked by, which is the keywords of the filters if `byKeywords` is true.
+ */
+export function reasonFor(file, rows, { query, byKeywords, filters }) {
+  const row = rows.find((one) => keyOf(one.file) === keyOf(file))
+  if (!row?.result) return null
+  return { result: row.result, check: row.check, jobDescription: query, byKeywords, filters }
 }
 
 /** Messages that do not belong to a single row. */

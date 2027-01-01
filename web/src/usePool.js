@@ -25,7 +25,7 @@ const setAddress = (id) =>
  * The saved pools and the one that is open. `view` holds the rows on screen: the start of the pool,
  * or a ranking of it. `show` applies a new view, so that the page can animate the change.
  */
-export function usePool({ method, show }) {
+export function usePool({ show }) {
   const [pools, setPools] = useState([])
   const [pool, setPool] = useState(null)
   const [view, setView] = useState(EMPTY)
@@ -144,8 +144,12 @@ export function usePool({ method, show }) {
     return false
   }
 
-  /** Rank the pool, or get the next page or another order of the same ranking. */
-  const rank = async (jobDescription, { nextOrder = 'score', more = false } = {}) => {
+  /**
+   * Rank the pool, or get the next page or another order of the same ranking. `wanted` says what to
+   * rank by: `query`, whether that is `byKeywords`, `method` and `filters`. With `left`, the list
+   * has the resumes that do not fit the filters.
+   */
+  const rank = async (wanted, { nextOrder = 'score', more = false, left = false } = {}) => {
     pending.current?.abort()
     const controller = new AbortController()
     pending.current = controller
@@ -155,14 +159,17 @@ export function usePool({ method, show }) {
       const offset = more ? view.rows.length : 0
       const { signal } = controller
       const result = await rankPool(pool.id, {
-        jobDescription,
-        method,
+        jobDescription: wanted.query,
+        method: wanted.method,
+        filters: wanted.filters,
+        left,
         order: nextOrder,
         offset,
         signal,
       })
       if (signal.aborted) return
-      const { rows, ...latest } = result
+      const { rows, ...answer } = result
+      const latest = { ...answer, ...wanted, method: answer.method, left }
       // Resumes that were added meanwhile can move one onto the next page as well.
       const known = new Set(more ? view.rows.map((row) => row.file.id) : [])
       const added = rows.filter((row) => !known.has(row.file.id))

@@ -75,6 +75,14 @@ export async function readStoredFile({ poolId, id }, signal) {
   return response.blob()
 }
 
+/** Which files have the keywords: `checks` by the name of the file, and other names in `also`. */
+export function checkResumes({ filters, files, signal }) {
+  const form = new FormData()
+  form.append('filters', JSON.stringify(filters))
+  files.forEach((file) => form.append('files', file))
+  return request('/api/check', { method: 'POST', body: form, signal })
+}
+
 export function rankResumes({ jobDescription, method, files, signal }) {
   const form = new FormData()
   form.append('job_description', jobDescription)

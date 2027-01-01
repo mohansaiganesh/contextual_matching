@@ -118,7 +118,8 @@
 }
 
 h1,
-.job label {
+.job > label,
+.keywords legend {
   font-size: var(--body);
   font-weight: var(--strong);
 }
@@ -582,6 +583,7 @@ main,
 
 textarea,
 .pool-name,
+.keyword-field input,
 .number-field input {
   width: 100%;
   font: inherit;
@@ -608,6 +610,7 @@ textarea::placeholder,
 
 textarea:hover,
 .pool-name:hover,
+.keyword-field input:hover,
 .number-field input:hover {
   border-color: var(--text);
 }
@@ -619,6 +622,86 @@ textarea[aria-invalid='true'],
 
 .job > p {
   margin-top: var(--space-2);
+}
+
+/* Keywords that decide which resumes the list shows */
+
+.keywords {
+  flex: none;
+  min-width: 0;
+  margin-top: var(--space-4);
+  border: 0;
+}
+
+.keywords > p {
+  font-size: var(--small);
+}
+
+/* The name stands beside its field, and the keywords go below both. */
+.keyword-field {
+  display: grid;
+  grid-template-columns: 6rem minmax(0, 1fr);
+  gap: var(--space-1) var(--space-2);
+  align-items: center;
+  margin-top: var(--space-2);
+}
+
+.keyword-field label,
+.keyword-field p,
+.keyword-field li {
+  font-size: var(--small);
+}
+
+.keyword-field input {
+  height: var(--target);
+  padding-inline: var(--space-3);
+}
+
+.keyword-field p,
+.keyword-field ul {
+  grid-column: 1 / -1;
+}
+
+.keyword-field ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  list-style: none;
+}
+
+.keyword-field li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  align-items: center;
+  max-width: 100%;
+}
+
+.keyword-field button {
+  max-width: 100%;
+  padding-inline: var(--space-3);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.keyword-field button svg {
+  flex: none;
+}
+
+/* The pane has the height of the window, so a long list of keywords scrolls inside it. */
+@media (min-width: 60rem) {
+  .job textarea {
+    min-height: 8rem;
+  }
+
+  .keywords {
+    flex: 0 1 auto;
+    min-height: 9rem;
+    /* Room for the focus ring, which the scrolling area would cut off. */
+    padding: 0 5px 5px;
+    margin-inline: -5px;
+    overflow-y: auto;
+  }
 }
 
 .field-error,
@@ -908,6 +991,16 @@ dd {
   display: none;
 }
 
+.hidden-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--target);
+  margin-top: var(--space-2);
+}
+
 .spinner {
   width: 1rem;
   height: 1rem;
@@ -1193,8 +1286,13 @@ dd {
   height: 10px;
 }
 
-.problem {
+.problem,
+.row-check {
   font-size: var(--small);
+}
+
+.row-check {
+  overflow-wrap: anywhere;
 }
 
 .score {
@@ -1649,6 +1747,20 @@ html:has(.view[open]) {
   font-size: var(--small);
 }
 
+.checklist {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: var(--space-1);
+  list-style: none;
+}
+
+.checklist li {
+  display: grid;
+  grid-template-columns: 11rem 1fr;
+  gap: 0 var(--space-4);
+  overflow-wrap: anywhere;
+}
+
 .reason-line {
   display: grid;
   grid-template-columns: 11rem 1fr;
@@ -1757,6 +1869,10 @@ html:has(.view[open]) {
 }
 
 @media (width < 36rem) {
+  .checklist li {
+    grid-template-columns: 7rem 1fr;
+  }
+
   .reason-line {
     grid-template-columns: 1fr;
   }

@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { keyOf } from './files.js'
+import { canHide } from './filters.js'
+import HiddenLine from './HiddenLine.jsx'
 import { listResumes, PAGE } from './pools.js'
 import { ColumnNames, FileButton, Footnote, OrderControl, Row } from './ResumeList.jsx'
 import { reasonFor } from './ranking.js'
@@ -94,10 +96,10 @@ function uploadNote(upload) {
 export default function PoolView({
   headingRef,
   state,
-  jobDescription,
   error,
   onRank,
   onOrder,
+  onSwitch,
   onMore,
   onDelete,
   onResumeDeleted,
@@ -109,7 +111,8 @@ export default function PoolView({
   const onStage = rows.filter(({ file }) => !file.problem).slice(0, PAGE)
   // In a fixed order, because moving a sheet in the page would cut off its movement.
   const files = onStage.map((row) => row.file).sort((a, b) => a.id - b.id)
-  const added = ranking ? pool.ready - ranking.total : 0
+  const added = ranking ? pool.ready - ranking.total - ranking.hidden : 0
+  const filtered = ranking !== null && canHide(ranking.filters)
   const canRank = pool.ready > 0
   const empty = pool.total === 0 && !upload?.active
   return (
@@ -165,6 +168,14 @@ export default function PoolView({
             </button>
           )}
         </div>
+        {filtered && (
+          <HiddenLine
+            shown={ranking.total}
+            hidden={ranking.hidden}
+            left={ranking.left}
+            onSwitch={onSwitch}
+          />
+        )}
       </div>
 
       <Stage
@@ -183,7 +194,7 @@ export default function PoolView({
             {notice}
           </p>
         ))}
-        {ranking && <ColumnNames method={ranking.method} order={order} />}
+        {ranking && rows.length > 0 && <ColumnNames method={ranking.method} order={order} />}
         {rows.length > 0 && (
           <ol className={ranking ? 'resumes pooled scored' : 'resumes pooled'}>
             {rows.map((row, index) => (
@@ -191,6 +202,7 @@ export default function PoolView({
                 key={keyOf(row.file)}
                 row={row}
                 order={order}
+                filters={ranking?.filters}
                 ranked={ranking !== null}
                 active={active === keyOf(row.file)}
                 // Only the first page slides: the browser takes a picture of every row that does.
@@ -212,7 +224,7 @@ export default function PoolView({
           </div>
         )}
         <Failed pool={pool} />
-        {ranking && <Footnote />}
+        {ranking && <Footnote filtered={ranking.hidden > 0} />}
         <div className="actions pool-end">
           <DeleteControl pool={pool} onDelete={onDelete} />
         </div>
@@ -221,7 +233,7 @@ export default function PoolView({
       {viewed && (
         <ResumeView
           file={viewed}
-          reason={reasonFor(viewed, rows, jobDescription)}
+          reason={ranking && reasonFor(viewed, rows, ranking)}
           onClose={() => setViewed(null)}
           onDelete={async () => {
             await state.removeResume(viewed)

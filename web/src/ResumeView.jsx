@@ -67,12 +67,12 @@ const sameMark = (a, b) =>
   a !== null && a.word === b.word && a.number === b.number && a.sentence === b.sentence
 
 /** In a small window only one of the two texts shows, and this flips to the other one. */
-function SideSwitch({ side, onChange }) {
+function SideSwitch({ side, job, onChange }) {
   return (
     <div className="side-switch">
       <div className="segments" role="group" aria-label="Text to show">
         <button type="button" aria-pressed={side === 'job'} onClick={() => onChange('job')}>
-          Job description
+          {job}
         </button>
         <button type="button" aria-pressed={side === 'resume'} onClick={() => onChange('resume')}>
           Resume
@@ -101,7 +101,8 @@ function Comparison({ file, text, reason }) {
   const jobPane = useRef(null)
   const resumePane = useRef(null)
   const reasonLines = useRef(null)
-  const { result, jobDescription } = reason
+  const { result, jobDescription, byKeywords } = reason
+  const jobName = byKeywords ? 'Keywords' : 'Job description'
   const spelled = new Map(result.words.map(({ word }) => [word.toLowerCase(), word]))
   const keywords = shown.keyword ? new Set(spelled.keys()) : NO_WORDS
   const visible = shown.meaning ? (passages) => passages : unmarked
@@ -187,6 +188,9 @@ function Comparison({ file, text, reason }) {
       <Reason
         ref={reasonLines}
         result={result}
+        check={reason.check}
+        filters={reason.filters}
+        source={byKeywords ? 'your keywords' : 'the job description'}
         meaning={meaning}
         shown={shown}
         selected={described}
@@ -201,9 +205,9 @@ function Comparison({ file, text, reason }) {
         }}
       />
       <div ref={pair} className="view-pair" data-side={side}>
-        <SideSwitch side={side} onChange={flip} />
-        <section ref={jobPane} className="view-paper" aria-label="Job description" tabIndex={0}>
-          <h3>Job description</h3>
+        <SideSwitch side={side} job={jobName} onChange={flip} />
+        <section ref={jobPane} className="view-paper" aria-label={jobName} tabIndex={0}>
+          <h3>{jobName}</h3>
           <p>
             <MarkedText
               passages={job}
@@ -232,7 +236,7 @@ function Comparison({ file, text, reason }) {
   )
 }
 
-/** `reason` holds the result of a ranking and its job description. Without it, nothing is marked. */
+/** `reason` is what `reasonFor` in ranking.js gives. Without it, nothing is marked. */
 function ResumeText({ file, reason }) {
   const [content, setContent] = useState(LOADING)
   useEffect(() => {

@@ -35,18 +35,31 @@ export async function listResumes(poolId, offset, failed = false) {
     result: null,
     position: null,
     skipped: null,
+    check: null,
   }))
 }
 
-/** One page of a ranking. */
-export async function rankPool(poolId, { jobDescription, method, order, offset, signal }) {
-  const body = { job_description: jobDescription, method, order, offset, limit: PAGE }
+/** One page of a ranking. With `left`, of the resumes that do not fit the filters. */
+export async function rankPool(
+  poolId,
+  { jobDescription, method, order, offset, filters, left, signal },
+) {
+  const body = {
+    job_description: jobDescription,
+    method,
+    order,
+    offset,
+    limit: PAGE,
+    filters,
+    hidden: left,
+  }
   const ranking = await request(`/api/pools/${poolId}/rank`, { ...json(body), signal })
   const rows = ranking.results.map((result) => ({
     file: fileOf(poolId, result),
     result,
     position: result.rank,
     skipped: null,
+    check: result.check,
   }))
   return { ...ranking, rows }
 }

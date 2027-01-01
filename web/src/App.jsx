@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { getHealth, rankResumes } from './api.js'
+import { checkResumes, getHealth, rankResumes } from './api.js'
 import { fileProblem, MAX_FILES, mergeFiles } from './files.js'
+import { addDrafts, hasFilters, NO_DRAFTS, NO_FILTERS, rankedBy } from './filters.js'
+import KeywordFilters from './KeywordFilters.jsx'
 import ResumeList, { EmptyList } from './ResumeList.jsx'
 import { createSampleFiles, sampleJobDescription } from './samples.js'
 import { Mark } from './ScoreScale.jsx'
@@ -48,7 +50,7 @@ function ErrorMessage({ status, onRetry }) {
   return (
     <div className="error-box">
       <p role="alert">{status.message}</p>
-      {status.source === 'health' && (
+      {(status.source === 'health' || status.source === 'keywords') && (
         <button type="button" className="secondary" onClick={onRetry}>
           Try again
         </button>
@@ -60,6 +62,8 @@ function ErrorMessage({ status, onRetry }) {
 export default function App() {
   const [jobDescription, setJobDescription] = useState('')
   const [jobMissing, setJobMissing] = useState(false)
+  const [filters, setFilters] = useState(NO_FILTERS)
+  const [drafts, setDrafts] = useState(NO_DRAFTS)
   const [files, setFiles] = useState([])
   const [order, setOrder] = useState('score')
   const [modelAvailable, setModelAvailable] = useState(true)
@@ -71,7 +75,7 @@ export default function App() {
   const heading = useRef(null)
   const jobField = useRef(null)
 
-  const pool = usePool({ method: modelAvailable ? 'hybrid' : 'bm25', show: moveRows })
+  const pool = usePool({ show: moveRows })
   const { pool: openPool } = pool
 
   const checkHealth = () =>
@@ -198,6 +202,79 @@ export default function App() {
     focusHeading()
   }
 
+  /** What to rank by. Without a job description, the keywords take its place. */
+  const wantedWith = (wanted) => {
+    const byKeywords = jobDescription.trim() === ''
+    return {
+      query: rankedBy(jobDescription, wanted),
+      byKeywords,
+      // A combined ranking also holds the keyword and meaning scores, so one request is enough.
+      method: modelAvailable && !byKeywords ? 'hybrid' : 'bm25',
+      filters: wanted,
+    }
+  }
+
+  /**
+   * Rank the files, or only compare them with the filters if `ranking` is still right. Returns
+   * whether the result is on the page, and not out of date already.
+   */
+  const rankFiles = async (wanted, ranking = null) => {
+    pending.current?.abort()
+    const controller = new AbortController()
+    const { signal } = controller
+    pending.current = controller
+    const [result, checked] = await Promise.all([
+      ranking ??
+        rankResumes({
+          jobDescription: wanted.query,
+          method: wanted.method,
+          files: usable,
+          signal,
+        }),
+      hasFilters(wanted.filters)
+        ? checkResumes({ filters: wanted.filters, files: usable, signal })
+        : null,
+    ]).catch((error) => {
+      if (signal.aborted) return []
+      throw error
+    })
+    if (signal.aborted) return false
+    moveRows(() => {
+      if (signal.aborted) return
+      if (!ranking) setOrder('score')
+      setStatus({
+        state: 'done',
+        ranking: result,
+        rankedFor: wanted,
+        checked: checked && { ...checked, filters: wanted.filters },
+      })
+    })
+    return true
+  }
+
+  /** The list follows the keywords: it is ranked again only if they stand in for the job. */
+  const followFilters = async () => {
+    const wanted = wantedWith(filters)
+    if (openPool) {
+      const { order: nextOrder } = pool
+      if (wanted.query === '') pool.clearRanking()
+      else await pool.rank(wanted, { nextOrder })
+    } else if (wanted.query === '') {
+      reset()
+    } else {
+      const same = status.rankedFor.query === wanted.query
+      try {
+        await rankFiles(wanted, same ? status.ranking : null)
+      } catch (error) {
+        setStatus((now) => ({ ...now, problem: error.message }))
+      }
+    }
+  }
+  const followed = openPool ? pool.view.ranking?.filters : status.rankedFor?.filters
+  useEffect(() => {
+    if (followed && followed !== filters) followFilters()
+  }, [filters, followed])
+
   const submit = async (event) => {
     event?.preventDefault()
     if (
@@ -213,13 +290,17 @@ export default function App() {
       )
       return
     }
-    if (jobDescription.trim() === '') {
+    const current = addDrafts(filters, drafts)
+    setFilters(current)
+    setDrafts(NO_DRAFTS)
+    const wanted = wantedWith(current)
+    if (wanted.query === '') {
       setJobMissing(true)
       jobField.current.focus()
       return
     }
     if (openPool) {
-      await pool.rank(jobDescription)
+      await pool.rank(wanted)
       heading.current?.focus({ preventScroll: true })
       return
     }
@@ -228,38 +309,37 @@ export default function App() {
       setStatus({ state: 'error', source: 'files', message: problem })
       return
     }
-    const controller = new AbortController()
-    pending.current = controller
     setUndo(null)
     setStatus({ state: 'loading' })
     try {
-      const ranking = await rankResumes({
-        jobDescription,
-        // A combined ranking also holds the keyword and meaning scores, so one request is enough.
-        method: modelAvailable ? 'hybrid' : 'bm25',
-        files: usable,
-        signal: controller.signal,
-      })
-      if (controller.signal.aborted) return
-      moveRows(() => {
-        if (controller.signal.aborted) return
-        setOrder('score')
-        setStatus({ state: 'done', ranking })
-      })
-      heading.current?.focus({ preventScroll: true })
+      if (await rankFiles(wanted)) heading.current?.focus({ preventScroll: true })
     } catch (error) {
-      if (!controller.signal.aborted) {
-        setStatus({ state: 'error', source: 'ranking', message: error.message })
-      }
+      setStatus({ state: 'error', source: 'ranking', message: error.message })
     }
   }
 
+  const keywordProblem = status.problem && {
+    state: 'error',
+    source: 'keywords',
+    message: status.problem,
+  }
   const errorMessage = (
     <ErrorMessage
-      status={pool.error ? { state: 'error', source: 'pool', message: pool.error } : status}
-      onRetry={checkHealth}
+      status={
+        pool.error
+          ? { state: 'error', source: 'pool', message: pool.error }
+          : (keywordProblem ?? status)
+      }
+      onRetry={keywordProblem ? followFilters : checkHealth}
     />
   )
+  const also = (openPool ? pool.view.ranking?.also : status.checked?.also) ?? {}
+  /** The ranking of the open pool with another order, page or side of the filters. */
+  const rankAgain = (change) => {
+    const { left } = pool.view.ranking
+    return pool.rank(wantedWith(filters), { nextOrder: pool.order, left, ...change })
+  }
+  const nothingToRankBy = jobMissing && rankedBy(jobDescription, filters) === ''
   const atLimit = jobDescription.length >= MAX_DESCRIPTION_CHARS
 
   return (
@@ -290,14 +370,13 @@ export default function App() {
             maxLength={MAX_DESCRIPTION_CHARS}
             value={jobDescription}
             placeholder="Paste it here"
-            aria-required="true"
-            aria-invalid={jobMissing}
-            aria-describedby={jobMissing ? 'job-error' : atLimit ? 'job-limit' : undefined}
+            aria-invalid={nothingToRankBy}
+            aria-describedby={nothingToRankBy ? 'job-error' : atLimit ? 'job-limit' : undefined}
             onChange={(event) => changeJobDescription(event.target.value)}
           />
-          {jobMissing && (
+          {nothingToRankBy && (
             <p id="job-error" className="field-error" role="alert">
-              Add a job description to rank against.
+              Add a job description or keywords to rank by.
             </p>
           )}
           {atLimit && (
@@ -306,6 +385,13 @@ export default function App() {
               after it was cut off.
             </p>
           )}
+          <KeywordFilters
+            filters={filters}
+            drafts={drafts}
+            also={also}
+            onChange={setFilters}
+            onDrafts={setDrafts}
+          />
         </div>
 
         <main aria-busy={status.state === 'loading' || pool.ranking}>
@@ -323,15 +409,11 @@ export default function App() {
               key={openPool.id}
               headingRef={heading}
               state={pool}
-              jobDescription={jobDescription}
               error={errorMessage}
               onRank={() => submit()}
-              onOrder={(nextOrder) => pool.rank(jobDescription, { nextOrder })}
-              onMore={() =>
-                pool.view.ranking
-                  ? pool.rank(jobDescription, { nextOrder: pool.order, more: true })
-                  : pool.showMore()
-              }
+              onOrder={(nextOrder) => rankAgain({ nextOrder })}
+              onMore={() => (pool.view.ranking ? rankAgain({ more: true }) : pool.showMore())}
+              onSwitch={(left) => rankAgain({ left })}
               onDelete={async () => {
                 if (await pool.remove()) focusHeading()
               }}
@@ -355,7 +437,8 @@ export default function App() {
               files={files}
               usableCount={usable.length}
               ranking={status.state === 'done' ? status.ranking : null}
-              jobDescription={jobDescription}
+              rankedFor={status.rankedFor}
+              checked={status.checked ?? null}
               order={order}
               loading={status.state === 'loading'}
               failed={status.source === 'ranking'}
@@ -375,6 +458,7 @@ export default function App() {
                 )
               }
               onOrder={(next) => moveRows(() => setOrder(next))}
+              onSwitch={moveRows}
             />
           )}
         </main>

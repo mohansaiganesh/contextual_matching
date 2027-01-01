@@ -1,7 +1,9 @@
 import { useRef, useState } from 'react'
 import Cross from './Cross.jsx'
 import FileName from './FileName.jsx'
+import { canHide, checkText, splitRows } from './filters.js'
 import { ACCEPTED, fileProblem, formatSize, keyOf, MAX_FILE_MB, MAX_FILES } from './files.js'
+import HiddenLine from './HiddenLine.jsx'
 import NumberField from './NumberField.jsx'
 import { buildRows, generalNotices, ORDERS, reasonFor } from './ranking.js'
 import ResumeView from './ResumeView.jsx'
@@ -53,6 +55,7 @@ function Value({ kind, label, value }) {
 export function Row({
   row,
   order,
+  filters,
   ranked,
   loading,
   active,
@@ -61,9 +64,10 @@ export function Row({
   onOpen,
   onRemove,
 }) {
-  const { file, result, position, skipped } = row
+  const { file, result, position, skipped, check } = row
   const problem = skipped ?? fileProblem(file)
   const waiting = loading && !problem
+  const keywords = filters ? checkText(check, filters) : ''
   return (
     <li
       className={active ? 'active' : undefined}
@@ -98,6 +102,7 @@ export function Row({
           )}
           <span className="quiet">{formatSize(file.size)}</span>
         </p>
+        {keywords && <p className="row-check">{keywords}</p>}
         {problem && (
           <p className="problem">
             {ranked ? 'Not ranked' : 'Cannot be ranked'}: {problem}
@@ -169,12 +174,13 @@ export function ColumnNames({ method, order }) {
   )
 }
 
-export function Footnote() {
+export function Footnote({ filtered }) {
   return (
     <div className="footnote">
       <p>
         Scores compare these resumes with each other: the best one gets 1.00. They are not a
         percentage match, and adding or removing a resume can change them.
+        {filtered && ' Hidden resumes still count, so the best one in this list can have less.'}
       </p>
       <p>This has not been checked for bias. Do not use it to make hiring decisions.</p>
     </div>
@@ -259,7 +265,8 @@ export default function ResumeList({
   files,
   usableCount,
   ranking,
-  jobDescription,
+  rankedFor,
+  checked,
   order,
   loading,
   failed,
@@ -269,16 +276,21 @@ export default function ResumeList({
   onRemove,
   onClear,
   onOrder,
+  onSwitch,
 }) {
   // The file whose row or sheet is pointed at, to show which two belong together.
   const [active, setActive] = useState(null)
   // The file that is open in full.
   const [viewed, setViewed] = useState(null)
   const [shown, setShown] = useState(PAGE)
-  const rows = buildRows(files, ranking, order)
+  // The check whose hidden resumes are shown. Another one starts with the resumes that fit.
+  const [leftOf, setLeftOf] = useState(null)
+  const left = checked !== null && leftOf === checked
+  const split = splitRows(buildRows(files, ranking, order, checked?.checks), left)
+  const rows = ranking ? split.rows : buildRows(files, null)
   const onStage = rows.filter((row) => (ranking ? row.result : fileProblem(row.file) === null))
   const notices = ranking ? generalNotices(files, ranking) : []
-  const reason = viewed && reasonFor(viewed, rows, jobDescription)
+  const reason = viewed && ranking && reasonFor(viewed, rows, rankedFor)
   return (
     <>
       <div className="list-top">
@@ -316,6 +328,14 @@ export default function ResumeList({
           </p>
           {error}
         </div>
+        {ranking && checked && canHide(checked.filters) && (
+          <HiddenLine
+            shown={split.shown}
+            hidden={split.hidden}
+            left={left}
+            onSwitch={(next) => onSwitch(() => setLeftOf(next ? checked : null))}
+          />
+        )}
       </div>
 
       <Stage
@@ -335,13 +355,16 @@ export default function ResumeList({
           </p>
         ))}
 
-        {(ranking || loading) && <ColumnNames method={ranking?.method} order={order} />}
+        {(loading || (ranking && split.shown > 0)) && (
+          <ColumnNames method={ranking?.method} order={order} />
+        )}
         <ol className={ranking || loading ? 'resumes scored' : 'resumes'}>
           {rows.slice(0, shown).map((row) => (
             <Row
               key={row.file.name}
               row={row}
               order={order}
+              filters={checked?.filters}
               ranked={ranking !== null}
               loading={loading}
               active={active === row.file.name}
@@ -366,7 +389,7 @@ export default function ResumeList({
           </div>
         )}
 
-        {ranking && <Footnote />}
+        {ranking && <Footnote filtered={split.hidden > 0} />}
       </div>
 
       {viewed && <ResumeView file={viewed} reason={reason} onClose={() => setViewed(null)} />}

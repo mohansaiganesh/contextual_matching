@@ -1,12 +1,13 @@
 import AdjustMarks from './AdjustMarks.jsx'
+import Checklist from './Checklist.jsx'
 import Eye from './Eye.jsx'
 import { roundedDown } from './marks.js'
 import { Mark } from './ScoreScale.jsx'
 
 const NAMED = 5
 
-function keywordText(words) {
-  if (words.length === 0) return 'No useful word of the job description is in this resume.'
+function keywordText(words, source) {
+  if (words.length === 0) return `No useful word of ${source} is in this resume.`
   const named = words.slice(0, NAMED).map(({ word }) => word)
   const more = words.length - named.length
   return `Mostly from ${named.join(', ')}${more > 0 ? ` and ${more} more` : ''}.`
@@ -14,8 +15,8 @@ function keywordText(words) {
 
 const times = (count) => (count === 1 ? 'once' : count === 2 ? 'twice' : `${count} times`)
 
-const wordText = ({ shown, job, resume }) =>
-  `“${shown}” is in the job description ${times(job)} and in the resume ${times(resume)}.`
+const wordText = ({ shown, job, resume }, source) =>
+  `“${shown}” is in ${source} ${times(job)} and in the resume ${times(resume)}.`
 
 const sharedText = ({ job }) =>
   `To the model, this is the closest resume sentence to ${job} job sentences. It can still be unrelated.`
@@ -52,12 +53,16 @@ function Line({ kind, name, score, shown, onSwitch, children }) {
 
 /**
  * Where the two scores of a resume come from. Each button shows or hides the marks in the text.
+ * `check` and `filters` are for `Checklist`, and `source` names what the resume was ranked by.
  * `selected` says what is selected there, and how often it is in each text. `limits`, `counts` and
  * `changed` are for `AdjustMarks`.
  */
 export default function Reason({
   ref,
   result,
+  check,
+  filters,
+  source,
   meaning,
   shown,
   selected,
@@ -73,6 +78,7 @@ export default function Reason({
   const numbered = shown.meaning && counts?.linked > 0
   return (
     <div ref={ref} className="reason" role="group" aria-label="Why it ranks here">
+      {check && <Checklist check={check} filters={filters} />}
       {keyword !== null && (
         <Line
           kind="keyword"
@@ -81,7 +87,7 @@ export default function Reason({
           shown={shown.keyword}
           onSwitch={onSwitch}
         >
-          <p role="status">{selected?.word ? wordText(selected) : keywordText(words)}</p>
+          <p role="status">{selected?.word ? wordText(selected, source) : keywordText(words, source)}</p>
         </Line>
       )}
       {semantic !== null && (
@@ -107,6 +113,8 @@ export default function Reason({
           Press a marked word or sentence to find it in the other text. Capitals, punctuation and
           filler words such as “and” do not count as keywords, but “test” and “tests” are different
           words.
+          {check &&
+            ' The list above is less strict: there “test” is “tests” and “JS” is “JavaScript”.'}
           {semantic !== null &&
             ' Blue sentences raise the meaning score most, the darker ones more. A number joins a ' +
               'job sentence with the resume sentence that the model finds closest, which can still ' +

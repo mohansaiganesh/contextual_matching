@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test src/marks.test.js"
+    "test": "node --test src/marks.test.js src/filters.test.js"
   },
   "dependencies": {
     "@fontsource-variable/instrument-sans": "^5.3.1",
