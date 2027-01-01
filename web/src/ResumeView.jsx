@@ -65,7 +65,26 @@ const unmarked = (passages) => passages.map(({ text }) => ({ text, strength: 0 }
 const sameMark = (a, b) =>
   a !== null && a.word === b.word && a.number === b.number && a.sentence === b.sentence
 
-/** The job description beside the resume, with marks that show what matches. */
+/** In a small window only one of the two texts shows, and this flips to the other one. */
+function SideSwitch({ side, onChange }) {
+  return (
+    <div className="side-switch">
+      <div className="segments" role="group" aria-label="Text to show">
+        <button type="button" aria-pressed={side === 'job'} onClick={() => onChange('job')}>
+          Job description
+        </button>
+        <button type="button" aria-pressed={side === 'resume'} onClick={() => onChange('resume')}>
+          Resume
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * The job description beside the resume, with marks that show what matches. In a small window the
+ * styles show only the one that `side` names.
+ */
 function Comparison({ file, text, reason }) {
   const { found, ...progress } = useMeaning(file, reason)
   const [choices, setChoices] = useState(readChoices)
@@ -74,6 +93,10 @@ function Comparison({ file, text, reason }) {
   const meaning = marked ? { state: marked.counts.marked > 0 ? 'found' : 'none' } : progress
   const [shown, setShown] = useState({ keyword: true, meaning: true })
   const [selected, setSelected] = useState(null)
+  const [side, setSide] = useState('resume')
+  // How far each text was scrolled when the other one took its place.
+  const places = useRef({})
+  const pair = useRef(null)
   const jobPane = useRef(null)
   const resumePane = useRef(null)
   const reasonLines = useRef(null)
@@ -94,6 +117,25 @@ function Comparison({ file, text, reason }) {
     }
   }, [])
 
+  /** How far the start of the texts is above the visible part. Less than 0 while it is in view. */
+  const scrolled = () =>
+    pair.current.parentElement.getBoundingClientRect().top -
+    pair.current.getBoundingClientRect().top
+
+  const turnTo = (next) => {
+    places.current[side] = scrolled()
+    flushSync(() => setSide(next))
+  }
+
+  /** Each text comes back where it was left. At its start, the switch stays where it was pressed. */
+  const flip = (next) => {
+    if (next === side) return
+    turnTo(next)
+    const left = places.current[next]
+    const place = left > 0 ? left : Math.min(places.current[side], 0)
+    pair.current.parentElement.scrollTop += place - scrolled()
+  }
+
   const select = (mark, from) => {
     if (sameMark(selected, mark)) {
       setSelected(null)
@@ -101,13 +143,18 @@ function Comparison({ file, text, reason }) {
     }
     flushSync(() => setSelected(mark))
     const other = from === jobPane ? resumePane : jobPane
+    const focused = from.current.contains(document.activeElement)
     const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     const partner = other.current.querySelector('[data-selected]')
-    // Without a partner, only the text above says so. In a narrow window it can be out of view.
+    if (partner) turnTo(other === jobPane ? 'job' : 'resume')
+    const flipped = from.current.getClientRects().length === 0
+    // The mark that was pressed is gone, and the keyboard goes on in the text that shows.
+    if (flipped && focused) other.current.focus({ preventScroll: true })
+    // Without a partner, only the text above says so. In a small window it can be out of view.
     const target = partner ?? reasonLines.current
     target.scrollIntoView({
       block: partner ? 'center' : 'nearest',
-      behavior: calm ? 'auto' : 'smooth',
+      behavior: calm || flipped ? 'auto' : 'smooth',
     })
   }
 
@@ -152,7 +199,8 @@ function Comparison({ file, text, reason }) {
           setShown((now) => ({ ...now, [kind]: !now[kind] }))
         }}
       />
-      <div className="view-pair">
+      <div ref={pair} className="view-pair" data-side={side}>
+        <SideSwitch side={side} onChange={flip} />
         <section ref={jobPane} className="view-paper" aria-label="Job description" tabIndex={0}>
           <h3>Job description</h3>
           <p>
@@ -304,8 +352,9 @@ function PageSwitch({ original, onChange }) {
 }
 
 /**
- * One resume in full. After a ranking it is text beside the job description, with marks that show why
- * it ranks there. A PDF keeps its layout if the browser can show it, after a ranking on request.
+ * One resume in full. After a ranking it is text beside the job description, or in turn with it in a
+ * small window, with marks that show why it ranks there. A PDF keeps its layout if the browser can
+ * show it, after a ranking on request.
  */
 export default function ResumeView({ file, reason, onClose, onDelete }) {
   const dialog = useRef(null)

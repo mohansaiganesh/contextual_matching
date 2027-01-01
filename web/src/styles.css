@@ -1404,14 +1404,42 @@ html:has(.view[open]) {
   text-indent: calc(-1 * var(--hang));
 }
 
-/* The job description beside the resume. Narrow or low windows scroll as a whole, and the job
-   description stays at the top of them, so that both ends of a pair can be seen. */
+/* The job description beside the resume. Narrow or low windows scroll as a whole and show one of the
+   two, and the switch between them stays at the top. */
 
 .view-body {
+  --switch: calc(var(--target) + 2 * var(--space-1) + 2 * var(--space-2) + 3px);
   flex: 1;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
+  scroll-padding-top: var(--switch);
+}
+
+/* As high as the window, so that a short text can also start right below the switch. */
+.view-pair {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.side-switch {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  flex: none;
+  padding: var(--space-2) var(--space-6);
+  background: var(--surface);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.side-switch .segments {
+  flex-wrap: nowrap;
+  max-width: 24rem;
+}
+
+.side-switch button {
+  flex: 1;
 }
 
 .view-pair .view-paper {
@@ -1431,13 +1459,17 @@ html:has(.view[open]) {
   color: var(--muted-ink);
 }
 
-.view-pair .view-paper:first-child {
-  position: sticky;
-  z-index: 1;
-  top: 0;
-  max-height: 35dvh;
-  overflow: auto;
-  border-bottom: 1px solid var(--paper-edge);
+@media not ((min-width: 60rem) and (min-height: 36rem)) {
+  .view-pair .view-paper {
+    animation: appear var(--fast);
+  }
+
+  /* The switch already names the text. */
+  .view-pair h3,
+  .view-pair[data-side='job'] .view-paper:last-of-type,
+  .view-pair[data-side='resume'] .view-paper:first-of-type {
+    display: none;
+  }
 }
 
 @media (min-width: 60rem) and (min-height: 36rem) {
@@ -1447,6 +1479,10 @@ html:has(.view[open]) {
     overflow: clip;
   }
 
+  .side-switch {
+    display: none;
+  }
+
   .view-pair {
     display: grid;
     flex: 1;
@@ -1454,17 +1490,13 @@ html:has(.view[open]) {
     min-height: 0;
   }
 
-  .view-pair .view-paper,
-  .view-pair .view-paper:first-child {
-    position: relative;
-    max-height: none;
+  .view-pair .view-paper {
     overflow: auto;
     overscroll-behavior: contain;
   }
 
-  .view-pair .view-paper:first-child {
+  .view-pair .view-paper:first-of-type {
     border-right: 1px solid var(--paper-edge);
-    border-bottom: 0;
   }
 
   .view-pair p {
@@ -1597,7 +1629,7 @@ html:has(.view[open]) {
   gap: var(--space-2);
 }
 
-/* Above the job description, which comes later in the page. */
+/* Above the switch between the texts, which comes later in the page. */
 .adjust-number .number-field ul {
   z-index: 2;
 }
