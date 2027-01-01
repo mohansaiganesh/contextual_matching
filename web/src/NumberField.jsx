@@ -62,8 +62,11 @@ export default function NumberField({ label, value, options, max, onChange, onEn
       const number = confirm()
       if (number !== null) onEnter(number)
     } else if (event.key === 'Escape') {
-      if (open) setOpen(false)
-      else show(value)
+      if (open) {
+        // Only the list closes, not a window that the field is in.
+        event.preventDefault()
+        setOpen(false)
+      } else show(value)
       setMessage('')
     }
   }
