@@ -1,3 +1,4 @@
+import { groupLines } from './lines.js'
 import { isKeyword, splitWord } from './words.js'
 
 // The space after a passage stays outside its mark, so that no line ends in a colored gap.
@@ -24,7 +25,8 @@ const asButton = (select, pressed, label) => ({
 
 /**
  * A text with marks: the words in `keywords`, and the passages that have a strength. A passage with
- * a `number` belongs to those with the same number in the other text.
+ * a `number` belongs to those with the same number in the other text. Headings and list items look
+ * like that.
  *
  * `selected` is `{ word }`, `{ number }` or null. With `controls`, the keyboard can select too. One
  * of the two texts needs that, because the other one has the same words and numbers.
@@ -65,7 +67,7 @@ export default function MarkedText({ passages, keywords, selected, onSelect, con
     return [...parts, plain]
   }
 
-  return passages.map(({ text, strength, number }, index) => {
+  const passage = ({ text, strength, number }, index) => {
     if (!strength) return <span key={index}>{words(text)}</span>
     const [sentence, space] = splitEnd(text)
     const active = number !== undefined && selected?.number === number
@@ -88,5 +90,11 @@ export default function MarkedText({ passages, keywords, selected, onSelect, con
         {space}
       </span>
     )
-  })
+  }
+
+  return groupLines(passages).map((line, index) => (
+    <span key={index} className={line.kind ? `line ${line.kind}` : 'line'}>
+      {line.passages.map(passage)}
+    </span>
+  ))
 }

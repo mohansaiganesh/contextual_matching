@@ -460,7 +460,7 @@ contextual_matching
 
 ### Why a resume ranks there
 
-A resume that is opened after a ranking stands beside the job description, and both are marked in two colors. The two buttons above the texts hide or show each of them.
+A resume that is opened after a ranking stands beside the job description, and both are marked in two colors. The two buttons above the texts hide or show each of them, and the eye on a button says which it is. **How to read this** below them has the rules in short.
 
 - **Amber words** are in the job description too. Capitals and punctuation do not matter, but "test" does not match "tests". Filler words such as "and" do not count. The line above the texts names the strongest words. Press a word to outline it in both texts and scroll to it.
 - **Blue sentences** raise the meaning score most, the darker ones more. The model reads a resume as a whole and does not match single words, so this is an estimate: up to 256 versions of the resume, each without some of its sentences, are compared with the job description. It takes one to three seconds on a GPU, and up to about 15 without one.

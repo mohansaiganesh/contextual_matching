@@ -1,3 +1,4 @@
+import Eye from './Eye.jsx'
 import { Mark } from './ScoreScale.jsx'
 
 const NAMED = 5
@@ -21,7 +22,9 @@ const pairText = ({ number, resume }) =>
 
 const MEANING_TEXT = {
   loading: 'Finding the sentences that raise it most…',
-  found: 'The blue sentences raise it most, the darker ones more.',
+  found:
+    'The blue sentences raise it most, by estimate. Their numbers often lead to the wrong job sentence.',
+  hidden: 'The sentences that raise it most are hidden.',
   none: 'No single sentence stands out.',
 }
 
@@ -32,6 +35,7 @@ function Line({ kind, name, score, shown, onSwitch, children }) {
         <Mark kind={kind} />
         {name}
         <span className="reason-score">{score.toFixed(2)}</span>
+        <Eye open={shown} />
       </button>
       {children}
     </div>
@@ -44,6 +48,7 @@ function Line({ kind, name, score, shown, onSwitch, children }) {
  */
 export default function Reason({ result, meaning, shown, selected, onSwitch }) {
   const { keyword_score: keyword, semantic_score: semantic, words } = result
+  const state = meaning.state === 'found' && !shown.meaning ? 'hidden' : meaning.state
   return (
     <div className="reason" role="group" aria-label="Why it ranks here">
       {keyword !== null && (
@@ -68,18 +73,21 @@ export default function Reason({ result, meaning, shown, selected, onSwitch }) {
           <p role="status" className={meaning.state === 'error' ? 'field-error' : undefined}>
             {selected?.number
               ? pairText(selected)
-              : (meaning.message ?? MEANING_TEXT[meaning.state])}
+              : (meaning.message ?? MEANING_TEXT[state])}
           </p>
         </Line>
       )}
-      <p className="quiet">
-        Press a marked word or sentence to find it in the other text. Capitals, punctuation and
-        filler words such as “and” do not count as keywords, but “test” and “tests” are different
-        words.
-        {semantic !== null &&
-          ' The blue sentences are an estimate. Their numbers lead to the job sentence that the ' +
-            'model finds closest, which is often the wrong one.'}
-      </p>
+      <details>
+        <summary>How to read this</summary>
+        <p className="quiet">
+          Press a marked word or sentence to find it in the other text. Capitals, punctuation and
+          filler words such as “and” do not count as keywords, but “test” and “tests” are different
+          words.
+          {semantic !== null &&
+            ' Darker blue sentences raise the meaning score more. The number of a blue sentence ' +
+              'leads to the job sentence that the model finds closest.'}
+        </p>
+      </details>
     </div>
   )
 }

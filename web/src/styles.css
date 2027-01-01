@@ -61,6 +61,7 @@
   --caption: 0.75rem;
   --small: 0.875rem;
   --body: 1rem;
+  --reading: 1.125rem;
   --figure: 1.25rem;
   --title: 1.5rem;
   --medium: 500;
@@ -1038,7 +1039,8 @@ dd {
   font-size: var(--small);
 }
 
-.failed summary {
+.failed summary,
+.reason summary {
   min-height: var(--target);
   align-content: center;
   cursor: pointer;
@@ -1374,6 +1376,8 @@ html:has(.view[open]) {
   flex: 1 0 auto;
   padding: var(--space-6);
   font-family: 'Newsreader Variable', Georgia, serif;
+  font-size: var(--reading);
+  line-height: 1.6;
   color: var(--ink);
   background: var(--paper);
 }
@@ -1382,6 +1386,22 @@ html:has(.view[open]) {
   max-width: 65ch;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* The line break at the end of a line is still in the text, but does not add another one. */
+.line {
+  display: block;
+}
+
+.line.heading {
+  font-weight: var(--strong);
+}
+
+/* Lines after the first start below the text and not below the dash. */
+.line.bullet {
+  --hang: 0.6em;
+  padding-left: var(--hang);
+  text-indent: calc(-1 * var(--hang));
 }
 
 /* The job description beside the resume. Narrow or low windows scroll as a whole, and the job
@@ -1456,7 +1476,7 @@ html:has(.view[open]) {
     column-gap: var(--space-8);
   }
 
-  .view-body .reason > .quiet {
+  .view-body .reason > details {
     grid-column: 1 / -1;
   }
 }
@@ -1507,8 +1527,32 @@ html:has(.view[open]) {
   border-color: var(--control-border);
 }
 
+.reason-line button[aria-pressed='false'] {
+  color: var(--muted-text);
+}
+
+/* Hollow while its marks are hidden. */
 .reason-line button[aria-pressed='false'] .mark {
-  opacity: 0.4;
+  background: none;
+  border: 2px solid var(--keyword);
+}
+
+.reason-line button[aria-pressed='false'] .mark.meaning {
+  border-color: var(--meaning);
+}
+
+/* The height of the note's heading stands in for the space around it. */
+.reason {
+  padding-bottom: 0;
+}
+
+.reason details {
+  margin-top: calc(-1 * var(--space-3));
+}
+
+.reason details p {
+  max-width: 100ch;
+  padding-bottom: var(--space-4);
 }
 
 .reason-score {

@@ -4,6 +4,7 @@ import { explainResume, readStoredFile, readStoredText, readText } from './api.j
 import Cross from './Cross.jsx'
 import FileName from './FileName.jsx'
 import { isPdf, isStored, isText } from './files.js'
+import { plainPassages } from './lines.js'
 import MarkedText from './MarkedText.jsx'
 import Reason from './Reason.jsx'
 import { countWord } from './words.js'
@@ -69,7 +70,7 @@ function useMeaning(file, reason) {
   return meaning
 }
 
-const plain = (text) => [{ text, strength: 0 }]
+const unmarked = (passages) => passages.map(({ text }) => ({ text, strength: 0 }))
 
 const sameMark = (a, b) => a !== null && a.word === b.word && a.number === b.number
 
@@ -83,9 +84,9 @@ function Comparison({ file, text, reason }) {
   const { result, jobDescription } = reason
   const spelled = new Map(result.words.map(({ word }) => [word.toLowerCase(), word]))
   const keywords = shown.keyword ? new Set(spelled.keys()) : NO_WORDS
-  const marked = shown.meaning && meaning.passages
-  const job = marked ? meaning.job : plain(jobDescription.trim())
-  const resume = marked ? meaning.passages : plain(text)
+  const visible = shown.meaning ? (passages) => passages : unmarked
+  const job = visible(meaning.job ?? plainPassages(jobDescription.trim()))
+  const resume = visible(meaning.passages ?? plainPassages(text))
 
   useEffect(() => {
     // So that the arrow keys scroll the resume, unless something else was chosen meanwhile.
@@ -195,7 +196,9 @@ function ResumeText({ file, reason }) {
   if (reason) return <Comparison file={file} text={content.text} reason={reason} />
   return (
     <div className="view-paper">
-      <p>{content.text}</p>
+      <p>
+        <MarkedText passages={plainPassages(content.text)} keywords={NO_WORDS} />
+      </p>
     </div>
   )
 }
