@@ -1,10 +1,10 @@
-"""Measure how well a model finds the job sentence that a resume sentence belongs to.
+"""Measure how well a model finds the sentences of a job and a resume that belong together.
 
     python scripts/check_links.py
 
-The page shows such links in an opened resume. Every pair below says the same in other words, and
-all of them are made up. This does not measure rankings, which compare whole texts: `cmatch
-evaluate` does.
+The page shows such links in an opened resume, in both directions. Every pair below says the same
+in other words, and all of them are made up. This does not measure rankings, which compare whole
+texts: `cmatch evaluate` does.
 """
 
 from __future__ import annotations
@@ -13,10 +13,10 @@ import argparse
 
 import numpy as np
 
-from contextual_matching.config import FINETUNED_MODEL_DIR
+from contextual_matching.config import CLEAR_MATCH_SIMILARITY, FINETUNED_MODEL_DIR
 from contextual_matching.models.biencoder import BiEncoder, default_device, load_tokenizers
 from contextual_matching.retrieval.dense import DenseScorer
-from contextual_matching.retrieval.explain import closest
+from contextual_matching.retrieval.explain import closest, nearest
 
 # For every job, its sentences and what a matching resume says. None has no partner.
 JOBS = {
@@ -135,6 +135,34 @@ def count_right(embed_job, embed_resume) -> list[int]:
     return counts
 
 
+def count_shown(embed_job, embed_resume) -> None:
+    """Print what job sentences lead to in a resume for the same job, and in one for another."""
+    right = wrong = missed = nothing = unrelated = others = 0
+    for name, pairs in JOBS.items():
+        asked = embed_job([asked for asked, said in pairs if said])
+        for other, other_pairs in JOBS.items():
+            resume = embed_resume([said for _, said in other_pairs if said])
+            pairs_found = nearest(asked, resume)
+            found = [
+                row if similarity >= CLEAR_MATCH_SIMILARITY else None
+                for row, similarity in pairs_found
+            ]
+            if other != name:
+                unrelated += sum(row is not None for row in found)
+                others += len(found)
+                continue
+            right += sum(row == at for at, row in enumerate(found))
+            wrong += sum(row not in (at, None) for at, row in enumerate(found))
+            nothing += found.count(None)
+            missed += sum(
+                row is None and best == at
+                for at, (row, (best, _)) in enumerate(zip(found, pairs_found, strict=True))
+            )
+    print(f"\nFrom the job to the resume, fine-tuned, with the limit {CLEAR_MATCH_SIMILARITY}:")
+    print(f"  same job:    {right} right, {wrong} wrong, {nothing} not shown ({missed} were right)")
+    print(f"  another job: {unrelated} of {others} shown, all unrelated")
+
+
 def dpr(model: BiEncoder):
     scorer = DenseScorer(model.to(default_device()), load_tokenizers())
     return scorer.embed_queries, lambda texts: np.concatenate(scorer.embed_documents(texts))
@@ -163,11 +191,15 @@ def main() -> None:
     }
     for name, load in models.items():
         try:
-            counts = count_right(*load())
+            embedders = load()
+            counts = count_right(*embedders)
         except RuntimeError as error:
             print(f"{name:12}{error}")
             continue
         print(f"{name:12}{''.join(f'{count:12}' for count in counts)}{sum(counts):12}")
+        if name == "fine-tuned":
+            tuned = embedders
+    count_shown(*tuned)
 
 
 if __name__ == "__main__":

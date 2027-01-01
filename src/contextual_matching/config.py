@@ -41,6 +41,10 @@ WHOLE_DENSE_WEIGHT = 4.0
 WEAK_MATCH_SIMILARITY = 0.61
 # Shorter job descriptions are less similar to every resume, also to those that fit.
 WEAK_MATCH_MIN_WORDS = 50
+# When no resume sentence is this similar to a job sentence, the page shows none, unless its reader
+# chooses another limit. A rough value for the same model, chosen on few made-up sentences: see
+# scripts/check_links.py.
+CLEAR_MATCH_SIMILARITY = 0.62
 
 # The original project used llama3-8b-8192, which Groq shut down on 2025-08-30.
 GROQ_MODEL = "openai/gpt-oss-20b"

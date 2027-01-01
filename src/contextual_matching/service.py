@@ -32,14 +32,17 @@ from .retrieval.bm25 import BM25Scorer, KeywordIndex
 from .retrieval.explain import (
     MAX_SECONDS,
     Explanation,
+    JobPassage,
     MatchedWord,
     Passage,
+    can_be_found,
     can_match,
     closest,
     matched_words,
+    nearest,
     passage_effects,
+    shares,
     split_passages,
-    strengths,
 )
 from .retrieval.hybrid import HybridScorer, scale_by_max
 from .retrieval.words import plain_words, spellings
@@ -58,8 +61,8 @@ KEPT_QUERIES = 256
 # The same for resumes that were explained, and how many are explained at the same time.
 KEPT_EXPLANATIONS = 256
 MAX_EXPLAINING = 2
-# Sentences of a job description that are embedded together. Rankings can go between.
-JOB_BATCH = 32
+# Single sentences that are embedded together. Rankings can go between.
+SENTENCE_BATCH = 32
 
 NO_MODEL = "The semantic model is not installed, so this ranking uses keywords only."
 FEW_RESUMES = f"Keyword matching needs at least {MIN_BM25_DOCUMENTS} resumes to be meaningful."
@@ -157,8 +160,8 @@ class RankingService:
         self.reader = reader or DocumentReader()
         self._model_id: str | None = None
         self._queries: OrderedDict[bytes, np.ndarray] = OrderedDict()
-        # Holds the strength and the match of each passage, and none of the text.
-        self._explained: OrderedDict[bytes, list[tuple[int, int | None]]] = OrderedDict()
+        # Holds the numbers of each job passage and of each resume passage, and no text.
+        self._explained: OrderedDict[bytes, tuple[list[tuple], list[tuple]]] = OrderedDict()
         self._explaining = threading.BoundedSemaphore(MAX_EXPLAINING)
         self._lock = threading.Lock()
         self._store = self._indexes = self._ingestor = None
@@ -312,63 +315,88 @@ class RankingService:
         return Ranking(method, results, notices, len(index), timer.steps)
 
     def explain(self, job_description: str, text: str) -> Explanation:
-        """The job description and the resume in passages, with those of the resume marked that
-        raise its meaning score, each with the closest passage of the job description.
+        """The job description and the resume in passages: how much those of the resume raise its
+        meaning score, and which passages of the two are closest to each other.
 
-        Without a model, no passage is marked.
+        Without a model, no passage has an effect or a link.
         """
         query = clean_text(job_description)
         if not query:
             raise ValueError("The job description is empty.")
         job, pieces = split_passages(job_description), split_passages(text)
         if not self.model_available:
-            return Explanation(job, [Passage(piece, 0) for piece in pieces])
+            return Explanation(
+                [JobPassage(piece) for piece in job], [Passage(piece, 0) for piece in pieces]
+            )
         # Line breaks do not change the score, but they decide where the job description is split.
         key = hashlib.sha256(repr((job_description, text)).encode("utf-8", "replace")).digest()
         with self._lock:
-            marks = self._explained.get(key)
-            if marks is not None:
+            kept = self._explained.get(key)
+            if kept is not None:
                 self._explained.move_to_end(key)
-        if marks is None:
+        if kept is None:
             if not self._explaining.acquire(blocking=False):
                 raise BusyError("Other resumes are being explained. Try again in a moment.")
             try:
-                marked = strengths(self._effects(query, text, pieces))
-                marks = list(zip(marked, self._matches(job, pieces, marked), strict=True))
+                effects = shares(self._effects(query, text, pieces))
+                matches, links = self._links(job, pieces, effects)
+                kept = links, list(zip(effects, matches, strict=True))
             finally:
                 self._explaining.release()
             with self._lock:
-                self._explained[key] = marks
+                self._explained[key] = kept
                 while len(self._explained) > KEPT_EXPLANATIONS:
                     self._explained.popitem(last=False)
+        links, effects = kept
         return Explanation(
-            job, [Passage(piece, *mark) for piece, mark in zip(pieces, marks, strict=True)]
+            [JobPassage(piece, *link) for piece, link in zip(job, links, strict=True)],
+            [Passage(piece, *effect) for piece, effect in zip(pieces, effects, strict=True)],
         )
 
-    def _matches(self, job: list[str], pieces: list[str], marked: list[int]) -> list[int | None]:
-        """For each marked piece, the position of the passage of the job description it is
-        closest to."""
+    def _links(
+        self, job: list[str], pieces: list[str], effects: list[float]
+    ) -> tuple[list[int | None], list[tuple[bool, int | None, float | None]]]:
+        """For each piece with an effect, the position of the closest passage of the job. For each
+        passage of the job, whether it was compared, the position of the closest piece, and how
+        similar that one is."""
         matches: list[int | None] = [None] * len(pieces)
-        wanted = [at for at, strength in enumerate(marked) if strength]
-        if not wanted:
-            return matches
+        links: list[tuple[bool, int | None, float | None]] = [(False, None, None)] * len(job)
+        wanted = [at for at, effect in enumerate(effects) if effect]
+        found = can_be_found(pieces)
         end = self.worker.in_background(lambda model: model.query_end("".join(job)))
         candidates = can_match(job, end)
-        if not candidates:
-            return matches
-        sentences = self.worker.in_background(
-            lambda model: model.embed_documents([clean_text(pieces[at]) for at in wanted])
+        compared = sorted({*wanted, *found})
+        if not candidates or not compared:
+            return matches, links
+        questions = self._embed_sentences(
+            [job[at] for at in candidates], lambda model, texts: model.embed_queries(texts)
         )
-        questions = []
-        for start in range(0, len(candidates), JOB_BATCH):
-            texts = [clean_text(job[at]) for at in candidates[start : start + JOB_BATCH]]
-            questions.append(
-                self.worker.in_background(lambda model, texts=texts: model.embed_queries(texts))
-            )
-        first_parts = np.stack([parts[0] for parts in sentences])
-        for at, row in zip(wanted, closest(first_parts, np.concatenate(questions)), strict=True):
-            matches[at] = candidates[row]
-        return matches
+        sentences = self._embed_sentences(
+            [pieces[at] for at in compared],
+            lambda model, texts: np.stack([parts[0] for parts in model.embed_documents(texts)]),
+        )
+        row_of = {at: row for row, at in enumerate(compared)}
+        if wanted:
+            rows = closest(sentences[[row_of[at] for at in wanted]], questions)
+            for at, row in zip(wanted, rows, strict=True):
+                matches[at] = candidates[row]
+        if found:
+            pairs = nearest(questions, sentences[[row_of[at] for at in found]])
+            for at, (row, similarity) in zip(candidates, pairs, strict=True):
+                links[at] = (True, found[row], similarity)
+        return matches, links
+
+    def _embed_sentences(self, pieces: list[str], embed: Callable) -> np.ndarray:
+        """One row per piece, in small groups so that rankings can go between."""
+        texts = [clean_text(piece) for piece in pieces]
+        return np.concatenate(
+            [
+                self.worker.in_background(
+                    lambda model, group=texts[start : start + SENTENCE_BATCH]: embed(model, group)
+                )
+                for start in range(0, len(texts), SENTENCE_BATCH)
+            ]
+        )
 
     def _effects(self, query: str, text: str, pieces: list[str]) -> np.ndarray:
         """How much each piece raises the similarity between the job description and the resume."""

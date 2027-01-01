@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { explainResume, readStoredFile, readStoredText, readText } from './api.js'
 import Cross from './Cross.jsx'
@@ -6,6 +6,7 @@ import FileName from './FileName.jsx'
 import { isPdf, isStored, isText } from './files.js'
 import { plainPassages } from './lines.js'
 import MarkedText from './MarkedText.jsx'
+import { applyLimits, readChoices, storeChoices, withChoice } from './marks.js'
 import Reason from './Reason.jsx'
 import { countWord } from './words.js'
 
@@ -25,31 +26,38 @@ function trimPassages(passages) {
   })
 }
 
-/** Gives the passages of both texts that belong together the same number, in the order of the job. */
+/**
+ * Gives the passages of both texts that belong together the same number, in the order of the job.
+ * Each passage also gets its position as `at`.
+ */
 function numberPairs({ job, passages }) {
   const matched = [...new Set(passages.map(({ match }) => match))]
   const order = matched.filter((match) => match !== null).sort((a, b) => a - b)
   const numberOf = (match) => (match === null ? undefined : order.indexOf(match) + 1)
   return {
-    passages: trimPassages(passages.map((one) => ({ ...one, number: numberOf(one.match) }))),
+    passages: trimPassages(
+      passages.map((one, at) => ({ ...one, at, number: numberOf(one.match) })),
+    ),
     job: trimPassages(
-      job.map((text, at) => {
+      job.map((one, at) => {
         const strength = Math.max(
           0,
           ...passages.filter(({ match }) => match === at).map((passage) => passage.strength),
         )
         // Sending a form turns every line break into two characters.
         return {
-          text: text.replaceAll('\r\n', '\n'),
+          ...one,
+          text: one.text.replaceAll('\r\n', '\n'),
           strength,
           number: strength ? numberOf(at) : undefined,
+          at,
         }
       }),
     ),
   }
 }
 
-/** Both texts in passages, or how far that is. Nothing to do without a meaning score. */
+/** What the server found out about the two texts. Nothing to do without a meaning score. */
 function useMeaning(file, reason) {
   const jobDescription = reason?.result.semantic_score == null ? null : reason.jobDescription
   const [meaning, setMeaning] = useState(LOADING)
@@ -60,9 +68,7 @@ function useMeaning(file, reason) {
     setMeaning(LOADING)
     explainResume(file, jobDescription, signal)
       .then((found) => {
-        if (signal.aborted) return
-        const state = found.passages.some(({ strength }) => strength > 0) ? 'found' : 'none'
-        setMeaning({ state, ...numberPairs(found) })
+        if (!signal.aborted) setMeaning({ state: 'done', found })
       })
       .catch((error) => !signal.aborted && setMeaning({ state: 'error', message: error.message }))
     return () => controller.abort()
@@ -70,23 +76,44 @@ function useMeaning(file, reason) {
   return meaning
 }
 
+/** Both texts with the marks that the limits leave, and how many there are. */
+function markedTexts(found, limits) {
+  const texts = applyLimits(found, limits)
+  return {
+    ...numberPairs(texts),
+    counts: {
+      compared: texts.job.filter(({ nearest }) => nearest !== undefined).length,
+      linked: texts.job.filter(({ nearest }) => nearest != null).length,
+      marked: texts.passages.filter(({ strength }) => strength > 0).length,
+    },
+  }
+}
+
 const unmarked = (passages) => passages.map(({ text }) => ({ text, strength: 0 }))
 
-const sameMark = (a, b) => a !== null && a.word === b.word && a.number === b.number
+const sameMark = (a, b) =>
+  a !== null && a.word === b.word && a.number === b.number && a.sentence === b.sentence
 
 /** The job description beside the resume, with marks that show what matches. */
 function Comparison({ file, text, reason }) {
-  const meaning = useMeaning(file, reason)
+  const { found, ...progress } = useMeaning(file, reason)
+  const [choices, setChoices] = useState(readChoices)
+  const limits = useMemo(() => found && { ...found.standard, ...choices }, [found, choices])
+  const marked = useMemo(() => found && markedTexts(found, limits), [found, limits])
+  const meaning = marked ? { state: marked.counts.marked > 0 ? 'found' : 'none' } : progress
   const [shown, setShown] = useState({ keyword: true, meaning: true })
   const [selected, setSelected] = useState(null)
   const jobPane = useRef(null)
   const resumePane = useRef(null)
+  const reasonLines = useRef(null)
   const { result, jobDescription } = reason
   const spelled = new Map(result.words.map(({ word }) => [word.toLowerCase(), word]))
   const keywords = shown.keyword ? new Set(spelled.keys()) : NO_WORDS
   const visible = shown.meaning ? (passages) => passages : unmarked
-  const job = visible(meaning.job ?? plainPassages(jobDescription.trim()))
-  const resume = visible(meaning.passages ?? plainPassages(text))
+  const job = visible(marked?.job ?? plainPassages(jobDescription.trim()))
+  const resume = visible(marked?.passages ?? plainPassages(text))
+  // Looked up again each time, because it depends on the limit.
+  const sentence = job.find(({ at }) => at !== undefined && at === selected?.sentence)
 
   useEffect(() => {
     // So that the arrow keys scroll the resume, unless something else was chosen meanwhile.
@@ -104,13 +131,26 @@ function Comparison({ file, text, reason }) {
     flushSync(() => setSelected(mark))
     const other = from === jobPane ? resumePane : jobPane
     const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    other.current
-      .querySelector('[data-selected]')
-      ?.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' })
+    const partner = other.current.querySelector('[data-selected]')
+    // Without a partner, only the text above says so. In a narrow window it can be out of view.
+    const target = partner ?? reasonLines.current
+    target.scrollIntoView({
+      block: partner ? 'center' : 'nearest',
+      behavior: calm ? 'auto' : 'smooth',
+    })
+  }
+
+  const choose = (next) => {
+    storeChoices(next)
+    setChoices(next)
+    // Other sentences get other numbers.
+    setSelected((now) => (now?.number === undefined ? now : null))
   }
 
   const described = selected && {
     ...selected,
+    nearest: sentence?.nearest,
+    similarity: sentence?.similarity,
     shown: spelled.get(selected.word),
     job: selected.word && countWord(jobDescription, selected.word),
     resume: selected.word
@@ -120,10 +160,16 @@ function Comparison({ file, text, reason }) {
   return (
     <div className="view-body">
       <Reason
+        ref={reasonLines}
         result={result}
         meaning={meaning}
         shown={shown}
         selected={described}
+        limits={limits}
+        counts={marked?.counts}
+        changed={Object.keys(choices).length > 0}
+        onChange={(name, value) => choose(withChoice(choices, found.standard, name, value))}
+        onReset={() => choose({})}
         onSwitch={(kind) => {
           setSelected(null)
           setShown((now) => ({ ...now, [kind]: !now[kind] }))
@@ -137,6 +183,7 @@ function Comparison({ file, text, reason }) {
               passages={job}
               keywords={keywords}
               selected={selected}
+              outlined={selected?.sentence}
               onSelect={(mark) => select(mark, jobPane)}
               controls
             />
@@ -149,6 +196,7 @@ function Comparison({ file, text, reason }) {
               passages={resume}
               keywords={keywords}
               selected={selected}
+              outlined={sentence?.nearest ?? undefined}
               onSelect={(mark) => select(mark, resumePane)}
             />
           </p>

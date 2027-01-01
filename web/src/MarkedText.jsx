@@ -28,10 +28,21 @@ const asButton = (select, pressed, label) => ({
  * a `number` belongs to those with the same number in the other text. Headings and list items look
  * like that.
  *
- * `selected` is `{ word }`, `{ number }` or null. With `controls`, the keyboard can select too. One
- * of the two texts needs that, because the other one has the same words and numbers.
+ * A passage of the job description can be pressed to select it, unless its `nearest` is undefined.
+ * `outlined` is the position of the passage that such a selection outlines here.
+ *
+ * `selected` is `{ word }`, `{ number }`, `{ sentence }` or null, where `sentence` is a
+ * position. With `controls`, the keyboard can select too. One of the two texts needs that, because
+ * the other one has the same words and numbers.
  */
-export default function MarkedText({ passages, keywords, selected, onSelect, controls }) {
+export default function MarkedText({
+  passages,
+  keywords,
+  selected,
+  outlined,
+  onSelect,
+  controls,
+}) {
   // A word is one stop for the Tab key, however often it is in the text.
   const reachable = new Set()
 
@@ -67,26 +78,50 @@ export default function MarkedText({ passages, keywords, selected, onSelect, con
     return [...parts, plain]
   }
 
-  const passage = ({ text, strength, number }, index) => {
-    if (!strength) return <span key={index}>{words(text)}</span>
+  const passage = ({ text, strength, number, at, nearest }, index) => {
+    const pressable = nearest !== undefined
+    const found = outlined !== undefined && at === outlined
+    if (!strength && !pressable && !found) return <span key={index}>{words(text)}</span>
     const [sentence, space] = splitEnd(text)
-    const active = number !== undefined && selected?.number === number
-    const select = () => onSelect({ number })
-    const button = controls && asButton(select, active, `${number}: show in the resume`)
+    const active = found || (number !== undefined && selected?.number === number)
+    const choose = () => onSelect({ sentence: at })
+    const pair = () => onSelect({ number })
+    const pressSentence = pressable ? choose : number !== undefined ? pair : undefined
+    // The sentence holds other buttons, so it cannot be one itself. This one is not visible, and the
+    // sentence shows its focus.
+    const button = pressable && (
+      <span
+        className="find"
+        {...asButton(choose, found, `Find the closest resume sentence to: ${sentence}`)}
+        onClick={press(choose)}
+      />
+    )
+    const kinds = [
+      strength && 'meaning',
+      strength > 1 && 'strong',
+      pressable && 'sentence',
+      !strength && found && 'found',
+    ]
+    const Tag = strength ? 'mark' : 'span'
     return (
       <span key={index}>
-        <mark
-          className={strength > 1 ? 'meaning strong' : 'meaning'}
+        <Tag
+          className={kinds.filter(Boolean).join(' ')}
           data-selected={active || undefined}
-          onClick={number === undefined ? undefined : press(select)}
+          onClick={pressSentence && press(pressSentence)}
         >
+          {button}
           {number !== undefined && (
-            <span className="pair" {...button}>
+            <span
+              className="pair"
+              onClick={press(pair)}
+              {...(controls && asButton(pair, active && !found, `${number}: show in the resume`))}
+            >
               {number}
             </span>
           )}
           {words(sentence)}
-        </mark>
+        </Tag>
         {space}
       </span>
     )

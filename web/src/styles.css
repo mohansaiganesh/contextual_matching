@@ -1476,7 +1476,7 @@ html:has(.view[open]) {
     column-gap: var(--space-8);
   }
 
-  .view-body .reason > details {
+  .view-body .reason > details:only-of-type {
     grid-column: 1 / -1;
   }
 }
@@ -1555,6 +1555,53 @@ html:has(.view[open]) {
   padding-bottom: var(--space-4);
 }
 
+.adjust {
+  display: grid;
+  gap: var(--space-2);
+  max-width: 40rem;
+  min-width: 0;
+  border: 0;
+}
+
+.adjust-line {
+  display: grid;
+  grid-template-columns: 11rem minmax(0, 1fr) 9.5rem;
+  gap: 0 var(--space-4);
+  align-items: center;
+}
+
+.adjust-line input[type='range'] {
+  width: 100%;
+  height: var(--target);
+  accent-color: var(--text);
+  cursor: pointer;
+}
+
+.adjust:disabled input[type='range'] {
+  cursor: default;
+}
+
+.adjust-value {
+  font-variant-numeric: tabular-nums;
+}
+
+.reason .adjust-line p {
+  grid-column: 2 / -1;
+  padding-bottom: 0;
+}
+
+.adjust-number {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 2 / -1;
+  gap: var(--space-2);
+}
+
+/* Above the job description, which comes later in the page. */
+.adjust-number .number-field ul {
+  z-index: 2;
+}
+
 .reason-score {
   margin-left: auto;
   font-variant-numeric: tabular-nums;
@@ -1563,6 +1610,17 @@ html:has(.view[open]) {
 @media (width < 36rem) {
   .reason-line {
     grid-template-columns: 1fr;
+  }
+
+  .adjust-line {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .adjust-line > label,
+  .adjust-line > span:first-child,
+  .reason .adjust-line p,
+  .adjust-number {
+    grid-column: 1 / -1;
   }
 }
 
@@ -1574,17 +1632,34 @@ html:has(.view[open]) {
 }
 
 /* A sentence that spans lines is outlined as one shape. */
-.view-paper mark[data-selected] {
+.view-paper [data-selected] {
   outline: 2px solid var(--ink);
 }
 
-.view-paper mark:focus-visible {
+.view-paper mark:focus-visible,
+.view-paper :has(> .find:focus-visible) {
   outline: 3px solid var(--focus);
 }
 
 .view-paper mark.keyword,
+.view-paper .sentence,
 .view-paper mark:has(> .pair) {
   cursor: pointer;
+}
+
+.sentence,
+.found {
+  border-radius: 2px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+/* A job sentence leads to the closest one of the resume. */
+@media (hover: hover) {
+  .sentence:hover:not(:has(.keyword:hover, .pair:hover)) {
+    text-decoration: underline 1px var(--muted-ink);
+    text-underline-offset: 0.2em;
+  }
 }
 
 .view-paper mark.keyword {
@@ -1612,6 +1687,8 @@ html:has(.view[open]) {
   border-radius: 2px;
 }
 
+/* Only for the keyboard and screen readers. The sentence around it shows the focus. */
+.find,
 /* Browsers do not tell screen readers about marks. */
 .view-paper mark.meaning::before {
   position: absolute;
@@ -1619,6 +1696,9 @@ html:has(.view[open]) {
   height: 1px;
   overflow: hidden;
   clip-path: inset(50%);
+}
+
+.view-paper mark.meaning::before {
   content: 'Raises the meaning score: ';
 }
 

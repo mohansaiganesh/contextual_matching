@@ -465,6 +465,8 @@ A resume that is opened after a ranking stands beside the job description, and b
 - **Amber words** are in the job description too. Capitals and punctuation do not matter, but "test" does not match "tests". Filler words such as "and" do not count. The line above the texts names the strongest words. Press a word to outline it in both texts and scroll to it.
 - **Blue sentences** raise the meaning score most, the darker ones more. The model reads a resume as a whole and does not match single words, so this is an estimate: up to 256 versions of the resume, each without some of its sentences, are compared with the job description. It takes one to three seconds on a GPU, and up to about 15 without one.
 - **Numbers** link each blue sentence to the job sentence that the fine-tuned model finds closest. Sentences after the first 512 tokens of the job description get none, because the model does not read them.
+- **Job sentences** lead the other way: press one to outline the closest resume sentence, blue or not. So a skill that is in both texts can be found here although its sentence is not blue, because it hardly changes the score of the whole resume. If no sentence is similar enough, the page says so. Headings, and what the model does not read, cannot be pressed.
+- **Adjust the marks** changes three limits while you watch: how similar a resume sentence must be to be shown for a job sentence (0.62), the least effect of a blue sentence (25% of the strongest), and how many are blue at most (6). They change only what is marked, never a score or the order. Your browser remembers them. Lower values find more, and more of it is wrong: in five runs of the estimate on one made-up resume, a mere date line reached 25% twice.
 
 The blue can fall on a name or a contact line. The model does react to those, which is one more reason not to use the scores for hiring decisions. On 17 made-up resumes, removing the blue sentences lowered the similarity by 0.028 on average, and removing random sentences of the same length changed it by 0.001.
 
@@ -478,6 +480,15 @@ The blue can fall on a name or a contact line. The model does react to those, wh
 | MiniLM | 19 of 27 |
 
 This says little about the ranking. The model was trained to compare whole texts, and there fine-tuning helps a lot: it finds 325 instead of 243 of 500 relevant resumes. MiniLM is better at single sentences, but the numbers are meant to show what the ranking model does.
+
+**A closest sentence can be unrelated.** There always is one, even in a resume from another profession, so the page shows it only from a similarity of 0.62, unless you choose another limit. The same script measures this from the job to the resume:
+
+| The resume | Shown | Not shown |
+| --- | --- | --- |
+| Has a matching sentence | 9 right, 6 wrong of 27 | 12, of which 3 were right |
+| Is from another profession | 3 of 54, all unrelated | 51 |
+
+The limit was chosen on these same sentences, so expect worse on real resumes. With the made-up resume of a construction manager, 3 of the 12 sentences of a job for a developer still lead to something unrelated.
 
 A PDF opens as marked text, and **Original** shows its pages.
 

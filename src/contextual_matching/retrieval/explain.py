@@ -9,6 +9,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ..config import CLEAR_MATCH_SIMILARITY
+
 # Versions of a resume that are compared, and the share of its sentences that each one keeps. On
 # the made-up resumes, two runs with other random numbers agree well (correlation 0.87).
 SAMPLES = 256
@@ -18,10 +20,15 @@ KEEP = 0.75
 MAX_SECONDS = 8.0
 BATCH = 32
 SLOW_BATCH_SECONDS = 0.5
+# The page marks at most so many sentences, those with at least this share of the strongest effect,
+# and marks some strongly. These are the standard values: the reader can change the first two there.
 MAX_MARKED = 6
-# Sentences with at least this share of the strongest effect are marked, or marked strongly.
 WEAK_EFFECT = 0.25
 STRONG_EFFECT = 0.6
+# Only so many sentences of a resume are compared with the job description, and a line in capitals
+# of this length is taken for a heading.
+MAX_COMPARED = 300
+HEADING_LENGTH = range(5, 41)
 
 # A line break, or the space after a sentence. PDF files also break long lines inside a sentence:
 # such a line has no punctuation at its end, and the next one goes on in lower case.
@@ -43,18 +50,40 @@ class MatchedWord:
 @dataclass(frozen=True)
 class Passage:
     text: str
-    # 1 or 2 if the passage raises the meaning score, else 0.
-    strength: int
-    # For a marked passage, the position of the passage of the job description closest to it.
+    # How much the passage raises the meaning score, as a share of the strongest effect, or 0.
+    effect: float
+    # If it raises the score, the position of the passage of the job description closest to it.
     match: int | None = None
 
 
 @dataclass(frozen=True)
+class JobPassage:
+    text: str
+    # False for a heading, and for all that the model does not read.
+    compared: bool = False
+    # The position of the passage of the resume closest to it, and how similar the two are. There
+    # always is a closest one, also in a resume from another profession.
+    nearest: int | None = None
+    similarity: float | None = None
+
+
+@dataclass(frozen=True)
+class Standard:
+    """From where on the page shows a link or a mark, until the reader changes it."""
+
+    match_limit: float = CLEAR_MATCH_SIMILARITY
+    least_effect: float = WEAK_EFFECT
+    strong_effect: float = STRONG_EFFECT
+    most_marked: int = MAX_MARKED
+
+
+@dataclass(frozen=True)
 class Explanation:
-    # The job description. Joined, its passages are the text that was sent.
-    job: list[str]
+    # The job description. Joined, the texts of its passages are the text that was sent.
+    job: list[JobPassage]
     # The resume. The same is true of the texts of its passages.
     passages: list[Passage]
+    standard: Standard = Standard()
 
 
 def matched_words(contributions: dict[str, float], spelled: dict[str, str]) -> list[MatchedWord]:
@@ -116,15 +145,9 @@ def _fit(kept: np.ndarray, similarities: np.ndarray) -> np.ndarray:
     return np.linalg.solve(columns.T @ columns + penalty, columns.T @ similarities)[:count]
 
 
-def strengths(effects: np.ndarray) -> list[int]:
-    """2 for the strongest pieces, 1 for others worth marking and 0 for the rest."""
-    best = effects.max(initial=0)
-    marked = [0] * len(effects)
-    if best > 0:
-        for index in np.argsort(-effects, kind="stable")[:MAX_MARKED]:
-            if effects[index] >= WEAK_EFFECT * best:
-                marked[index] = 2 if effects[index] >= STRONG_EFFECT * best else 1
-    return marked
+def shares(effects: np.ndarray) -> list[float]:
+    """Each effect as a share of the strongest."""
+    return (effects / (effects.max(initial=0) or 1.0)).tolist()
 
 
 def can_match(pieces: Sequence[str], end: int) -> list[int]:
@@ -140,6 +163,21 @@ def can_match(pieces: Sequence[str], end: int) -> list[int]:
     ]
 
 
+def can_be_found(pieces: Sequence[str]) -> list[int]:
+    """The passages of a resume that a job sentence can lead to: no headings, and not too many."""
+    return [
+        at
+        for at in can_match(pieces, sum(map(len, pieces)))
+        if not _in_capitals(pieces[at].strip())
+    ][:MAX_COMPARED]
+
+
+def _in_capitals(line: str) -> bool:
+    """Whether it is a heading such as "WORK EXPERIENCE", and not a list such as "AWS, SQL"."""
+    only_words = all(letter.isalpha() or letter in " &/" for letter in line)
+    return len(line) in HEADING_LENGTH and line.isupper() and only_words
+
+
 def closest(sentences: np.ndarray, job: np.ndarray) -> list[int]:
     """For each sentence of a resume, the row of the most similar one of the job description.
 
@@ -147,3 +185,10 @@ def closest(sentences: np.ndarray, job: np.ndarray) -> list[int]:
     see ``scripts/check_links.py``.
     """
     return (sentences @ job.T).argmax(axis=1).tolist()
+
+
+def nearest(job: np.ndarray, sentences: np.ndarray) -> list[tuple[int, float]]:
+    """For each sentence of a job description, the row of the most similar one of a resume, and how
+    similar the two are."""
+    similarities = job @ sentences.T
+    return [(int(row.argmax()), float(row.max())) for row in similarities]

@@ -27,6 +27,8 @@ jobs:
       - run: uv run --no-sync ruff check .
       - run: uv run --no-sync ruff format --check .
       - run: uv run --no-sync pytest
+      - run: npm test
+        working-directory: web
       # The real benchmark needs private data and weights, so it runs on the development machine.
       - name: Check keyword ranking on made-up data
         run: >

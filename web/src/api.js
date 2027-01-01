@@ -32,10 +32,12 @@ const BUSY_WAIT_MS = 2000
 const BUSY_TRIES = 5
 
 /**
- * A ranked resume as `{ job, passages }`. `job` is the job description in passages. Those of the
- * resume have a `strength` of 0, 1 or 2, by how much they raise the meaning score, and the position
- * in `job` of the closest one as `match`, or null. The server explains few resumes at a time, so
- * this waits for its turn.
+ * A ranked resume as `{ job, passages, standard }`. `job` is the job description in passages. Those
+ * that the model `compared` have the position in `passages` of the closest one as `nearest`, and its
+ * `similarity`. The passages of the resume have an `effect` from 0 to 1, by how much they raise the
+ * meaning score, and the position in `job` of the closest one as `match`, or null. `standard` holds
+ * the limits for showing these, see marks.js. The server explains few resumes at a time, so this
+ * waits for its turn.
  */
 export async function explainResume(file, jobDescription, signal) {
   for (let attempt = 1; ; attempt += 1) {

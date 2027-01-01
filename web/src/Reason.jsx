@@ -1,4 +1,6 @@
+import AdjustMarks from './AdjustMarks.jsx'
 import Eye from './Eye.jsx'
+import { roundedDown } from './marks.js'
 import { Mark } from './ScoreScale.jsx'
 
 const NAMED = 5
@@ -19,6 +21,13 @@ const pairText = ({ number, resume }) =>
   resume === 1
     ? `To the model, job sentence ${number} is the closest to this resume sentence.`
     : `To the model, job sentence ${number} is the closest to ${resume} resume sentences.`
+
+const sentenceText = ({ nearest, similarity }, { match_limit }) =>
+  nearest === null
+    ? 'No resume sentence is clearly close to this job sentence. The closest has ' +
+      `${roundedDown(similarity)}, and the limit is ${match_limit.toFixed(2)}.`
+    : 'To the model, this is the closest resume sentence. It can still be unrelated. ' +
+      `Similarity ${roundedDown(similarity)}.`
 
 const MEANING_TEXT = {
   loading: 'Finding the sentences that raise it most…',
@@ -44,13 +53,26 @@ function Line({ kind, name, score, shown, onSwitch, children }) {
 
 /**
  * Where the two scores of a resume come from. Each button shows or hides the marks in the text.
- * `selected` says what is selected there, and how often it is in each text.
+ * `selected` says what is selected there, and how often it is in each text. `limits`, `counts` and
+ * `changed` are for `AdjustMarks`.
  */
-export default function Reason({ result, meaning, shown, selected, onSwitch }) {
+export default function Reason({
+  ref,
+  result,
+  meaning,
+  shown,
+  selected,
+  limits,
+  counts,
+  changed,
+  onChange,
+  onReset,
+  onSwitch,
+}) {
   const { keyword_score: keyword, semantic_score: semantic, words } = result
   const state = meaning.state === 'found' && !shown.meaning ? 'hidden' : meaning.state
   return (
-    <div className="reason" role="group" aria-label="Why it ranks here">
+    <div ref={ref} className="reason" role="group" aria-label="Why it ranks here">
       {keyword !== null && (
         <Line
           kind="keyword"
@@ -73,7 +95,9 @@ export default function Reason({ result, meaning, shown, selected, onSwitch }) {
           <p role="status" className={meaning.state === 'error' ? 'field-error' : undefined}>
             {selected?.number
               ? pairText(selected)
-              : (meaning.message ?? MEANING_TEXT[state])}
+              : selected?.sentence !== undefined
+                ? sentenceText(selected, limits)
+                : (meaning.message ?? MEANING_TEXT[state])}
           </p>
         </Line>
       )}
@@ -84,10 +108,25 @@ export default function Reason({ result, meaning, shown, selected, onSwitch }) {
           filler words such as “and” do not count as keywords, but “test” and “tests” are different
           words.
           {semantic !== null &&
-            ' Darker blue sentences raise the meaning score more. The number of a blue sentence ' +
-              'leads to the job sentence that the model finds closest.'}
+            ' Blue sentences raise the meaning score most, the darker ones more, so a sentence that ' +
+              'matches can be unmarked. Press a job sentence to see the closest resume sentence. It ' +
+              'can still be unrelated. The number of a blue sentence leads to the job sentence that ' +
+              'the model finds closest.'}
         </p>
       </details>
+      {semantic !== null && (
+        <details>
+          <summary>Adjust the marks</summary>
+          <AdjustMarks
+            limits={limits}
+            counts={counts}
+            changed={changed}
+            disabled={!shown.meaning}
+            onChange={onChange}
+            onReset={onReset}
+          />
+        </details>
+      )}
     </div>
   )
 }
