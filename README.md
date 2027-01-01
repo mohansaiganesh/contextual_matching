@@ -187,7 +187,7 @@ Without a GPU, 20 users rank a small pool in about 1.2 seconds, but adding takes
 | --- | --- |
 | **Matching** | PyTorch 2.5+, Transformers 4.46+ (below 5), NumPy, Sentence Transformers (optional MiniLM comparison) |
 | **Backend** | FastAPI, Uvicorn, SQLite for saved pools, pypdf and python-docx for reading resumes, Pebble to stop files that hang |
-| **Frontend** | React 19, Vite 8, plain CSS |
+| **Frontend** | React 19, Vite 8, PDF.js for the pages of a PDF, plain CSS |
 | **Dataset generation** | Groq API, `openai/gpt-oss-20b` by default |
 | **Testing and linting** | Pytest, Ruff, GitHub Actions |
 | **Packaging** | uv with a lock file, Docker with a CPU and a GPU variant |
@@ -490,7 +490,7 @@ This says little about the ranking. The model was trained to compare whole texts
 
 The limit was chosen on these same sentences, so expect worse on real resumes. With the made-up resume of a construction manager, 3 of the 12 sentences of a job for a developer still lead to something unrelated.
 
-A PDF opens as marked text, and **Original** shows its pages.
+A PDF opens as marked text, and **Original** shows its pages, as wide as the window and up to three times larger. The page draws them itself with [PDF.js](https://mozilla.github.io/pdf.js/), so they look the same in every browser. **Open in a new tab** shows the file in the browser's own viewer, to print it, save it or follow its links.
 
 For more than 50 resumes, drop them all at once and press **Save resumes in a pool**, or create a pool first under **Saved pools**. You can rank as soon as the first resumes are read.
 

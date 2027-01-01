@@ -1,12 +1,13 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { explainResume, readStoredFile, readStoredText, readText } from './api.js'
+import { explainResume, readStoredText, readText } from './api.js'
 import Cross from './Cross.jsx'
 import FileName from './FileName.jsx'
 import { isPdf, isStored, isText } from './files.js'
 import { plainPassages } from './lines.js'
 import MarkedText from './MarkedText.jsx'
 import { applyLimits, numberPairs, readChoices, storeChoices, withChoice } from './marks.js'
+import PdfPages from './PdfPages.jsx'
 import Reason from './Reason.jsx'
 import { countWord } from './words.js'
 
@@ -276,36 +277,6 @@ function ResumeText({ file, reason }) {
   )
 }
 
-function PdfPages({ file }) {
-  const [url, setUrl] = useState(null)
-  const [error, setError] = useState(null)
-  useEffect(() => {
-    const controller = new AbortController()
-    let created = null
-    const loading = isStored(file) ? readStoredFile(file, controller.signal) : Promise.resolve(file)
-    loading
-      .then((content) => {
-        if (controller.signal.aborted) return
-        // Always typed as a PDF, so a renamed web page cannot run here.
-        created = URL.createObjectURL(new Blob([content], { type: 'application/pdf' }))
-        setUrl(created)
-      })
-      .catch((problem) => !controller.signal.aborted && setError(problem.message))
-    return () => {
-      controller.abort()
-      if (created) URL.revokeObjectURL(created)
-    }
-  }, [file])
-  if (error) {
-    return (
-      <p className="view-message field-error" role="alert">
-        {error}
-      </p>
-    )
-  }
-  return url && <iframe src={url} title={file.name} />
-}
-
 /** Asks once more, because a resume that is deleted from a pool does not come back. */
 function DeleteButton({ onDelete }) {
   const [state, setState] = useState('idle')
@@ -338,31 +309,30 @@ function DeleteButton({ onDelete }) {
 
 function PageSwitch({ original, onChange }) {
   return (
-    <div className="view-switch">
-      <div className="segments" role="group" aria-label="Show this resume as">
-        <button type="button" aria-pressed={!original} onClick={() => onChange(false)}>
-          Marked text
-        </button>
-        <button type="button" aria-pressed={original} onClick={() => onChange(true)}>
-          Original
-        </button>
-      </div>
+    <div className="segments" role="group" aria-label="Show this resume as">
+      <button type="button" aria-pressed={!original} onClick={() => onChange(false)}>
+        Marked text
+      </button>
+      <button type="button" aria-pressed={original} onClick={() => onChange(true)}>
+        Original
+      </button>
     </div>
   )
 }
 
 /**
  * One resume in full. After a ranking it is text beside the job description, or in turn with it in a
- * small window, with marks that show why it ranks there. A PDF keeps its layout if the browser can
- * show it, after a ranking on request.
+ * small window, with marks that show why it ranks there. A PDF shows its pages, after a
+ * ranking on request.
  */
 export default function ResumeView({ file, reason, onClose, onDelete }) {
   const dialog = useRef(null)
   const close = useRef(null)
   const title = useId()
   const [original, setOriginal] = useState(false)
-  const hasPages = isPdf(file) && navigator.pdfViewerEnabled
-  const pages = hasPages && (original || !reason)
+  const pages = isPdf(file) && (original || !reason)
+  // The buttons for the pages stand beside the switch, because a low window has little room.
+  const [tools, setTools] = useState(null)
 
   useEffect(() => {
     if (dialog.current.open) return
@@ -399,8 +369,13 @@ export default function ResumeView({ file, reason, onClose, onDelete }) {
           </button>
         </div>
       </div>
-      {hasPages && reason && <PageSwitch original={original} onChange={setOriginal} />}
-      {pages ? <PdfPages file={file} /> : <ResumeText file={file} reason={reason} />}
+      {isPdf(file) && (
+        <div className="view-switch">
+          {reason && <PageSwitch original={original} onChange={setOriginal} />}
+          {pages && <div ref={setTools} className="pdf-tools" />}
+        </div>
+      )}
+      {pages ? <PdfPages file={file} tools={tools} /> : <ResumeText file={file} reason={reason} />}
     </dialog>
   )
 }

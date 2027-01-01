@@ -628,7 +628,8 @@ textarea[aria-invalid='true'],
 
 /* Controls */
 
-button {
+button,
+a:where(.secondary) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -649,8 +650,13 @@ button {
     transform var(--fast);
 }
 
-button:active {
+button:active,
+a:where(.secondary):active {
   transform: scale(0.98);
+}
+
+a:where(.secondary) {
+  text-decoration: none;
 }
 
 :focus-visible {
@@ -1337,11 +1343,118 @@ html:has(.view[open]) {
   overflow: clip;
 }
 
-.view iframe {
+/* The pages of a PDF. Only this area scrolls, also sideways when they are larger than it. */
+
+.pdf-pages {
   flex: 1;
-  width: 100%;
   min-height: 0;
-  border: 0;
+  padding: var(--space-4);
+  overflow: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+  background: var(--room);
+}
+
+.pdf-pages:focus-visible {
+  outline-offset: -3px;
+}
+
+/* As wide as its pages, so that the space around them stays when they are larger than the window. The
+   gaps grow with the pages, which keeps the same spot in view. */
+.pdf-pages > div {
+  display: grid;
+  gap: calc(var(--space-4) * var(--size));
+  justify-items: center;
+  width: max-content;
+  min-width: 100%;
+}
+
+.pdf-page {
+  position: relative;
+  overflow: clip;
+  color: var(--ink);
+  background: var(--paper);
+  box-shadow: 0 0 0 1px var(--paper-edge);
+}
+
+.pdf-page > p {
+  padding: var(--space-6);
+}
+
+.pdf-page canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* Invisible text in front of the drawing, to select and to find. PDF.js sets its variables. */
+.pdf-text {
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+  position: absolute;
+  inset: 0;
+  line-height: 1;
+  text-size-adjust: none;
+  transform-origin: 0 0;
+}
+
+.pdf-text :is(span, br) {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0 0;
+}
+
+.pdf-text > :not(.markedContent),
+.pdf-text .markedContent span:not(.markedContent) {
+  --font-height: 0;
+  --scale-x: 1;
+  --rotate: 0deg;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(calc(1 / var(--min-font-size)));
+}
+
+.pdf-text .markedContent {
+  display: contents;
+}
+
+.pdf-tools,
+.pdf-size {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Small enough for one row on a phone. */
+.pdf-size {
+  gap: var(--space-1);
+}
+
+.pdf-tools a {
+  padding-inline: var(--space-3);
+  font-size: var(--small);
+}
+
+.pdf-size button {
+  width: var(--target);
+  padding: 0;
+}
+
+.pdf-size button[aria-disabled='true'] {
+  color: var(--muted-text);
+  background: none;
+  cursor: default;
+}
+
+.pdf-size span {
+  min-width: 2.75rem;
+  font-size: var(--small);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
 .view-head {
@@ -1522,8 +1635,12 @@ html:has(.view[open]) {
   border-bottom: 1px solid var(--hairline);
 }
 
-.view-switch .segments {
-  width: fit-content;
+.view-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+  align-items: center;
+  justify-content: space-between;
 }
 
 .reason {
