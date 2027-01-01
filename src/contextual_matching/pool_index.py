@@ -13,11 +13,14 @@ import numpy as np
 from .documents import clean_text
 from .retrieval.base import combine_parts
 from .retrieval.bm25 import KeywordIndex
+from .retrieval.filters import Keyword, find, normal
 from .retrieval.words import plain_words
 from .store import IndexedResume, PoolNotFoundError, PoolStore
 
 # While resumes are being added, a pool in use is brought up to date at most this often.
 REFRESH_SECONDS = 2.0
+# Keywords whose resumes are remembered, so that the next page of a ranking is quick.
+KEPT_KEYWORDS = 256
 
 
 @dataclass(frozen=True)
@@ -32,11 +35,14 @@ class PoolIndex:
     # One row per part of a resume, and the row where each resume starts.
     vectors: np.ndarray | None
     starts: np.ndarray
+    # The text of each resume as filters read it.
+    texts: list[str]
+    _found: dict[Keyword, np.ndarray] = field(default_factory=dict, compare=False, repr=False)
 
     @classmethod
     def build(cls, version: int, resumes: list[IndexedResume]) -> PoolIndex:
         return cls(
-            version, [], [], [], KeywordIndex([], plain_words), None, np.zeros(0, int)
+            version, [], [], [], KeywordIndex([], plain_words), None, np.zeros(0, int), []
         ).extended(version, resumes)
 
     def extended(self, version: int, resumes: list[IndexedResume]) -> PoolIndex:
@@ -56,6 +62,7 @@ class PoolIndex:
             self.keywords.extended([clean_text(resume.text) for resume in resumes]),
             vectors,
             starts,
+            self.texts + [normal(resume.text) for resume in resumes],
         )
 
     def __len__(self) -> int:
@@ -64,6 +71,16 @@ class PoolIndex:
     def similarity(self, question: np.ndarray) -> np.ndarray:
         """One score per resume for an embedded job description."""
         return combine_parts(self.vectors @ question, self.starts)
+
+    def has(self, keyword: Keyword) -> np.ndarray:
+        """For each resume, whether it has the keyword. Remembered, as the texts never change."""
+        found = self._found.get(keyword)
+        if found is None:
+            found = find(keyword, self.texts)
+            if len(self._found) >= KEPT_KEYWORDS:
+                self._found.clear()
+            self._found[keyword] = found
+        return found
 
 
 @dataclass

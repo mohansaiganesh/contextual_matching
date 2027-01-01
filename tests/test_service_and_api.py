@@ -1,4 +1,5 @@
 import io
+import json
 
 import pytest
 from docx import Document
@@ -7,6 +8,7 @@ from fastapi.testclient import TestClient
 from contextual_matching import api, cli
 from contextual_matching.config import CONTEXT_SUBDIR, QUESTION_SUBDIR
 from contextual_matching.documents import DocumentError, extract_text
+from contextual_matching.retrieval.filters import Filters
 from contextual_matching.service import RankingService
 from helpers import WordOverlapScorer
 
@@ -70,6 +72,20 @@ def test_too_few_resumes_for_keywords_is_flagged(service):
 def test_line_breaks_do_not_hide_keywords(service):
     resumes = [*RESUMES[:1], ("lines.txt", "Skills\nPython\nDjango\n"), *RESUMES[2:]]
     assert service.rank(JOB, resumes, "bm25").results[0].name == "lines.txt"
+
+
+def test_filters_leave_resumes_out_and_keep_the_scores(service):
+    scores = {r.name: r.score for r in service.rank(JOB, RESUMES).results}
+    filters = Filters.parse(must=["engineers"], nice=["Docker"], exclude=["Cisco"])
+    ranking = service.rank(JOB, RESUMES, filters=filters)
+    (only,) = ranking.results
+    assert (only.name, only.rank, only.check.lacking) == ("python.txt", 1, ["Docker"])
+    assert (ranking.total, ranking.hidden) == (1, 2)
+    ranking = service.rank(JOB, RESUMES, filters=Filters.parse(exclude=["Python"]))
+    assert [r.rank for r in ranking.results] == [1, 2]
+    assert all(r.score == scores[r.name] < 1 for r in ranking.results)
+    nobody = service.rank(JOB, RESUMES, filters=Filters.parse(must=["welding"]))
+    assert (nobody.results, nobody.total, nobody.hidden) == ([], 0, 3)
 
 
 def make_docx():
@@ -159,6 +175,40 @@ def test_api_returns_text_with_line_breaks(client, monkeypatch):
     assert read("a.txt", b"x" * 11).status_code == 413
 
 
+def check(client, files, **filters):
+    data = {"filters": json.dumps(filters)}
+    return client.post("/api/check", data=data, files=[("files", file) for file in files])
+
+
+def test_api_checks_files_without_the_model(tmp_path, client, service):
+    def fail(_):
+        raise AssertionError("The model was loaded.")
+
+    service._load_dense = fail
+    files = [("a.docx", make_docx()), ("b.txt", b"Intern, JS"), ("c.pdf", b"x"), ("d.png", b"x")]
+    answer = check(client, files, must=["Python or js"], nice=["Django"], exclude=["intern"])
+    assert answer.status_code == 200
+    assert answer.json() == {
+        "checks": {
+            "a.docx": {"missing": [], "lacking": [], "excluded": []},
+            "b.txt": {"missing": [], "lacking": ["Django"], "excluded": ["intern"]},
+        },
+        "also": {"Python or js": ["JavaScript"]},
+    }
+
+
+def test_api_refuses_bad_keywords(client):
+    files = [("a.txt", b"Python")]
+    vague = check(client, files, must=["and the"])
+    assert vague.status_code == 422
+    assert "and the" in vague.json()["detail"]
+    assert check(client, files, must=["x"] * (api.MAX_KEYWORDS + 1)).status_code == 422
+    assert check(client, files, nice=["x" * (api.MAX_KEYWORD_CHARS + 1)]).status_code == 422
+    broken = client.post("/api/check", data={"filters": "{"}, files={"files": files[0]})
+    assert broken.status_code == 422
+    assert check(client, files * (api.MAX_FILES + 1)).status_code == 413
+
+
 def test_api_health(client):
     response = client.get("/api/health")
     assert response.json() == {"status": "ok", "model_available": True, "waiting": 0}
@@ -174,6 +224,14 @@ def test_rank_command(tmp_path, capsys):
     job.write_text(JOB)
     assert cli.main(["rank", str(job), str(folder), "--method", "bm25"]) == 0
     assert "python.txt" in capsys.readouterr().out.splitlines()[1]
+    keywords = ["--must", "Python or Cisco", "--nice", "Django", "--exclude", "budget"]
+    assert cli.main(["rank", str(job), str(folder), "--method", "bm25", *keywords]) == 0
+    _, first, second, last = capsys.readouterr().out.splitlines()
+    assert first.endswith("python.txt")
+    assert second.endswith("network.txt  (missing Django)")
+    assert last == "1 more left out by your keywords"
+    assert cli.main(["rank", str(job), str(folder), "--must", "the"]) == 1
+    assert "no word to look for" in capsys.readouterr().err
 
 
 def test_cli_reports_errors_without_a_traceback(tmp_path, capsys):

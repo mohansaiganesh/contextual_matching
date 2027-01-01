@@ -15,12 +15,13 @@ from typing import Annotated
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints, ValidationError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .config import WEB_DIST_DIR
 from .documents import MAX_FILE_BYTES, SUPPORTED_EXTENSIONS, DocumentError, clean_text
 from .middleware import RequestMiddleware
+from .retrieval.filters import Filters
 from .service import Ranking, RankingService
 from .store import Pool
 from .worker import BusyError
@@ -34,6 +35,8 @@ MAX_POOL_RESUMES = 20_000
 MAX_PAGE = 200
 POOL_DAYS = 30
 MAX_POOL_DAYS = 365
+MAX_KEYWORDS = 20
+MAX_KEYWORD_CHARS = 100
 
 
 class NewPool(BaseModel):
@@ -45,8 +48,28 @@ class ExplainRequest(BaseModel):
     job_description: str
 
 
+Keywords = Annotated[
+    list[Annotated[str, StringConstraints(max_length=MAX_KEYWORD_CHARS)]],
+    Field(max_length=MAX_KEYWORDS),
+]
+
+
+class KeywordFilters(BaseModel):
+    """See ``retrieval/filters.py``."""
+
+    must: Keywords = []
+    nice: Keywords = []
+    exclude: Keywords = []
+
+    def parse(self) -> Filters:
+        return Filters.parse(self.must, self.nice, self.exclude)
+
+
 class PoolRequest(BaseModel):
     job_description: str
+    filters: KeywordFilters = KeywordFilters()
+    # List the resumes that the filters leave out, instead of the others.
+    hidden: bool = False
     method: str = "hybrid"
     order: str = "score"
     limit: int = Field(50, ge=1, le=MAX_PAGE)
@@ -122,6 +145,33 @@ def create_app(
         except ValueError as error:
             raise HTTPException(422, str(error)) from error
         return _ranking(request, ranking, skipped=skipped)
+
+    @app.post("/api/check")
+    def check(files: Annotated[list[UploadFile], File()], filters: Annotated[str, Form()]) -> dict:
+        """Compare files with the keywords in ``filters``, which is JSON. Needs no model.
+
+        Files that cannot be read are left out. A ranking says why.
+        """
+        if len(files) > MAX_FILES:
+            raise HTTPException(413, f"Upload at most {MAX_FILES} resumes at a time.")
+        try:
+            wanted = KeywordFilters.model_validate_json(filters).parse()
+        except ValidationError as error:
+            raise HTTPException(422, "The keywords are not valid.") from error
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+        named, _ = _read_uploads(files)
+        texts = service.reader.read_all(named)
+        read = [
+            (name, text)
+            for (name, _), text in zip(named, texts, strict=True)
+            if not isinstance(text, DocumentError)
+        ]
+        checks = service.check([text for _, text in read], wanted)
+        return {
+            "checks": {name: vars(one) for (name, _), one in zip(read, checks, strict=True)},
+            "also": wanted.also,
+        }
 
     @app.post("/api/text")
     def text(file: Annotated[UploadFile, File()]) -> dict:
@@ -201,6 +251,7 @@ def create_app(
     def rank_pool(request: Request, pool_id: str, wanted: PoolRequest) -> Response:
         _check_description(wanted.job_description)
         try:
+            filters = wanted.filters.parse()
             ranking = service.rank_pool(
                 pool_id,
                 wanted.job_description,
@@ -208,10 +259,12 @@ def create_app(
                 wanted.order,
                 wanted.limit,
                 wanted.offset,
+                filters,
+                wanted.hidden,
             )
         except ValueError as error:
             raise HTTPException(422, str(error)) from error
-        return _ranking(request, ranking)
+        return _ranking(request, ranking, also=filters.also)
 
     @app.get("/api/pools/{pool_id}/resumes/{resume_id}/text")
     def resume_text(pool_id: str, resume_id: int) -> dict:
@@ -269,7 +322,11 @@ def _ranking(request: Request, ranking: Ranking, **more) -> JSONResponse:
     request.scope["timings"] = ranking.timings
     # Each row holds many words. This takes a tenth of the time of `asdict` and a plain return.
     results = [
-        {**vars(result), "words": [vars(word) for word in result.words]}
+        {
+            **vars(result),
+            "words": [vars(word) for word in result.words],
+            "check": result.check and vars(result.check),
+        }
         for result in ranking.results
     ]
     return JSONResponse(
@@ -278,6 +335,7 @@ def _ranking(request: Request, ranking: Ranking, **more) -> JSONResponse:
             "results": results,
             "notices": ranking.notices,
             "total": ranking.total,
+            "hidden": ranking.hidden,
             **more,
         }
     )

@@ -35,6 +35,16 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="cmatch", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
 
+    keywords = argparse.ArgumentParser(add_help=False)
+    for name, text in (
+        ("must", 'leave out resumes without this keyword; "Java or Kotlin" accepts either'),
+        ("nice", "say which resumes lack this keyword"),
+        ("exclude", "leave out resumes with this keyword"),
+    ):
+        keywords.add_argument(
+            f"--{name}", action="append", default=[], metavar="KEYWORD", help=f"{text}; repeatable"
+        )
+
     p = commands.add_parser("build-train", help="generate training pairs with Groq")
     p.add_argument("--corpus", type=Path, default=config.CORPUS_DIR)
     p.add_argument("--output", type=Path, default=config.TRAIN_FILE)
@@ -73,7 +83,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.set_defaults(run=_evaluate)
 
-    p = commands.add_parser("rank", help="rank resume files against a job description")
+    p = commands.add_parser(
+        "rank", parents=[keywords], help="rank resume files against a job description"
+    )
     p.add_argument("job_description", type=Path, help="text file with the job description")
     p.add_argument("resumes", type=Path, nargs="+", help="resume files or folders")
     p.add_argument("--method", choices=("hybrid", "dense", "bm25"), default="hybrid")
@@ -98,7 +110,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("pool", help="ID of the pool")
     p.add_argument("resumes", type=Path, nargs="+")
     p.set_defaults(run=_pool_add)
-    p = actions.add_parser("rank", parents=[pool_options], help="rank a pool")
+    p = actions.add_parser("rank", parents=[pool_options, keywords], help="rank a pool")
     p.add_argument("pool", help="ID of the pool")
     p.add_argument("job_description", type=Path)
     p.add_argument("--method", choices=("hybrid", "dense", "bm25"), default="hybrid")
@@ -263,6 +275,7 @@ def _rank(args) -> None:
     from .documents import DocumentError, extract_text
     from .service import RankingService
 
+    filters = _filters(args)
     resumes = []
     for path in _resume_paths(args.resumes):
         try:
@@ -273,9 +286,15 @@ def _rank(args) -> None:
     description = extract_text(args.job_description.name, args.job_description.read_bytes())
     _print_ranking(
         RankingService(args.model_dir, whole=not args.start_only).rank(
-            description, resumes, args.method
+            description, resumes, args.method, filters
         )
     )
+
+
+def _filters(args):
+    from .retrieval.filters import Filters
+
+    return Filters.parse(args.must, args.nice, args.exclude)
 
 
 def _print_ranking(ranking) -> None:
@@ -285,7 +304,10 @@ def _print_ranking(ranking) -> None:
     for r in ranking.results:
         components = (r.keyword_score, r.semantic_score)
         keyword, semantic = ("-" if value is None else f"{value:.3f}" for value in components)
-        print(f"{r.rank:<6}{r.score:<8.3f}{keyword:<10}{semantic:<10}{r.name}")
+        lacking = f"  (missing {', '.join(r.check.lacking)})" if r.check and r.check.lacking else ""
+        print(f"{r.rank:<6}{r.score:<8.3f}{keyword:<10}{semantic:<10}{r.name}{lacking}")
+    if ranking.hidden:
+        print(f"{ranking.hidden} more left out by your keywords")
 
 
 @contextmanager
@@ -343,10 +365,13 @@ def _pool_rank(args) -> None:
     from .documents import extract_text
 
     description = extract_text(args.job_description.name, args.job_description.read_bytes())
+    filters = _filters(args)
     with _pool_service(args) as service:
-        ranking = service.rank_pool(args.pool, description, args.method, limit=args.top)
+        ranking = service.rank_pool(
+            args.pool, description, args.method, limit=args.top, filters=filters
+        )
         _print_ranking(ranking)
-        print(f"{ranking.total} resumes ranked")
+        print(f"{ranking.total + ranking.hidden} resumes ranked")
 
 
 def _pool_delete(args) -> None:

@@ -43,6 +43,7 @@ from .retrieval.explain import (
     shares,
     split_passages,
 )
+from .retrieval.filters import Check, Filters, Matches, find, normal
 from .retrieval.hybrid import HybridScorer, scale_by_max
 from .retrieval.words import plain_words, spellings
 from .store import Pool, PoolStore
@@ -87,6 +88,8 @@ class RankedResume:
     semantic_score: float | None
     # What the keyword score comes from, strongest first.
     words: list[MatchedWord] = field(default_factory=list)
+    # How it compares with the filters. None without any.
+    check: Check | None = None
     # Only for resumes in a saved pool.
     id: int | None = None
     size: int | None = None
@@ -97,8 +100,10 @@ class Ranking:
     method: str
     results: list[RankedResume]
     notices: list[str] = field(default_factory=list)
-    # How many resumes were ranked. For a pool, ``results`` is only one page of them.
+    # How many resumes are in this list. For a pool, ``results`` is only one page of them.
     total: int = 0
+    # How many were ranked too, but are on the other side of the filters.
+    hidden: int = 0
     # Milliseconds per step, for logs.
     timings: dict[str, float] = field(default_factory=dict)
 
@@ -109,8 +114,10 @@ class _Scores:
     keyword: np.ndarray | None
     semantic: np.ndarray | None
 
-    def results(self, order: str, limit: int | None, offset: int) -> Iterator[tuple[int, int]]:
-        """``(rank, position of the resume)`` from best to worst."""
+    def results(
+        self, order: str, limit: int | None, offset: int, wanted: np.ndarray | None = None
+    ) -> Iterator[tuple[int, int]]:
+        """``(rank, position of the resume)`` from best to worst, of the ``wanted`` resumes."""
         chosen = {
             "score": self.combined,
             "keyword_score": self.keyword,
@@ -119,7 +126,10 @@ class _Scores:
         if chosen is None:
             chosen = self.combined
         end = None if limit is None else offset + limit
-        return enumerate(rank_indices(chosen)[offset:end].tolist(), start=offset + 1)
+        ranked = rank_indices(chosen)
+        if wanted is not None:
+            ranked = ranked[wanted[ranked]]
+        return enumerate(ranked[offset:end].tolist(), start=offset + 1)
 
 
 def _load_dense_scorer(model_dir: Path, whole: bool = False) -> Scorer:
@@ -219,9 +229,16 @@ class RankingService:
             self._store.close()
 
     def rank(
-        self, job_description: str, resumes: Sequence[tuple[str, str]], method: str = "hybrid"
+        self,
+        job_description: str,
+        resumes: Sequence[tuple[str, str]],
+        method: str = "hybrid",
+        filters: Filters | None = None,
     ) -> Ranking:
-        """Rank ``(name, text)`` resumes. Uses keywords alone when no model is installed."""
+        """Rank ``(name, text)`` resumes. Uses keywords alone when no model is installed.
+
+        ``filters`` leave resumes out of the results. The scores stay as they are without them.
+        """
         query, method, notices = self._check(job_description, method, len(resumes))
         timer = _Timer()
         documents = [clean_text(text) for _, text in resumes]
@@ -236,13 +253,22 @@ class RankingService:
         if _is_weak(query, similarity):
             notices.append(WEAK_MATCH)
         scores = self._scale(keyword, similarity)
-        rows = list(scores.results("score", None, 0))
+        matches = _match(documents, filters) if filters else None
+        rows = list(scores.results("score", None, 0, matches and matches.shown))
         words = _words(keywords, query, rows)
         results = [
-            RankedResume(rank, resumes[at][0], *_values(scores, at), found)
+            RankedResume(
+                rank, resumes[at][0], *_values(scores, at), found, matches and matches.check(at)
+            )
             for (rank, at), found in zip(rows, words, strict=True)
         ]
-        return Ranking(method, results, notices, len(resumes), timer.steps)
+        hidden = len(resumes) - len(results)
+        return Ranking(method, results, notices, len(results), hidden, timer.steps)
+
+    def check(self, texts: Sequence[str], filters: Filters) -> list[Check]:
+        """Compare each text with the filters, without ranking them."""
+        matches = _match(texts, filters)
+        return [matches.check(at) for at in range(len(texts))]
 
     # Saved pools
 
@@ -274,8 +300,13 @@ class RankingService:
         order: str = "score",
         limit: int = 50,
         offset: int = 0,
+        filters: Filters | None = None,
+        hidden: bool = False,
     ) -> Ranking:
-        """Rank a saved pool and return one page. Scores are scaled over the whole pool."""
+        """Rank a saved pool and return one page. Scores are scaled over the whole pool.
+
+        ``filters`` decide which resumes are in the list. With ``hidden``, it has the others.
+        """
         if order not in ORDERS:
             raise ValueError(f"Unknown order {order!r}. Choose from {', '.join(ORDERS)}.")
         if limit < 1 or offset < 0:
@@ -298,7 +329,14 @@ class RankingService:
         if _is_weak(query, similarity):
             notices.append(WEAK_MATCH)
         scores = self._scale(keyword, similarity)
-        rows = list(scores.results(order, limit, offset))
+        matches = wanted = None
+        total = len(index)
+        if filters:
+            with timer("filters"):
+                matches = Matches(filters, len(index), index.has)
+            wanted = ~matches.shown if hidden else matches.shown
+            total = int(wanted.sum())
+        rows = list(scores.results(order, limit, offset, wanted))
         words = _words(None if keyword is None else index.keywords, query, rows)
         results = [
             RankedResume(
@@ -306,12 +344,13 @@ class RankingService:
                 index.names[at],
                 *_values(scores, at),
                 found,
+                matches and matches.check(at),
                 index.ids[at],
                 index.sizes[at],
             )
             for (rank, at), found in zip(rows, words, strict=True)
         ]
-        return Ranking(method, results, notices, len(index), timer.steps)
+        return Ranking(method, results, notices, total, len(index) - total, timer.steps)
 
     def explain(self, job_description: str, text: str) -> Explanation:
         """The job description and the resume in passages: how much those of the resume raise its
@@ -463,6 +502,11 @@ class _Timer:
         start = time.perf_counter()
         yield
         self.steps[step] = round((time.perf_counter() - start) * 1000, 1)
+
+
+def _match(texts: Sequence[str], filters: Filters) -> Matches:
+    texts = [normal(text) for text in texts]
+    return Matches(filters, len(texts), lambda keyword: find(keyword, texts))
 
 
 def _words(

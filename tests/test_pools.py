@@ -11,6 +11,7 @@ from contextual_matching.config import CONTEXT_SUBDIR, QUESTION_SUBDIR
 from contextual_matching.documents import DocumentError
 from contextual_matching.reader import DocumentReader
 from contextual_matching.retrieval.base import combine_parts
+from contextual_matching.retrieval.filters import Filters
 from contextual_matching.service import RankingService
 from contextual_matching.store import PoolNotFoundError, PoolStore
 from contextual_matching.worker import BusyError, ModelWorker
@@ -96,6 +97,48 @@ def test_pages_and_orders_cover_the_whole_pool(make_service):
     by_keyword = ranker.rank_pool(pool_id, "python", order="keyword_score", limit=100).results
     values = [r.keyword_score for r in by_keyword]
     assert values == sorted(values, reverse=True)
+
+
+@pytest.mark.parametrize("order", service.ORDERS)
+def test_filters_split_a_pool_and_keep_its_scores(make_service, order):
+    ranker = make_service()
+    texts = ["python " * n + "work " * (12 - n) + "docker " * (n % 2) for n in range(1, 11)]
+    pool_id = fill(ranker, [(f"{n}.txt", text.encode()) for n, text in enumerate(texts)])
+    everyone = ranker.rank_pool(pool_id, "python", order=order, limit=100).results
+    filters = Filters.parse(must=["Docker"])
+
+    def page(offset, hidden):
+        return ranker.rank_pool(pool_id, "python", "hybrid", order, 2, offset, filters, hidden)
+
+    shown, hidden = (
+        [r for offset in (0, 2, 4) for r in page(offset, side).results] for side in (False, True)
+    )
+    assert (page(0, False).total, page(0, False).hidden) == (5, 5)
+    assert [r.rank for r in shown] == [r.rank for r in hidden] == [1, 2, 3, 4, 5]
+    assert all(r.check.matches for r in shown)
+    assert all(r.check.missing == ["Docker"] for r in hidden)
+    # The same scores, and each list in the order of the whole ranking.
+    for part in (shown, hidden):
+        ids = {r.id for r in part}
+        expected = [(r.id, r.score) for r in everyone if r.id in ids]
+        assert [(r.id, r.score) for r in part] == expected
+    assert {r.id for r in shown + hidden} == {r.id for r in everyone}
+
+
+def test_filters_know_new_and_deleted_resumes(make_service):
+    ranker = make_service()
+    pool_id = fill(ranker)
+    filters = Filters.parse(must=["Python"])
+    assert ranker.rank_pool(pool_id, JOB, filters=filters).total == 1
+    ranker.add_files(pool_id, [("new.txt", b"Python, Java"), ("other.txt", b"Java")])
+    process(ranker)
+    ranking = ranker.rank_pool(pool_id, JOB, filters=filters)
+    assert ({r.name for r in ranking.results}, ranking.hidden) == ({"python.txt", "new.txt"}, 3)
+    ranker.delete_resume(pool_id, next(r.id for r in ranking.results if r.name == "python.txt"))
+    ranking = ranker.rank_pool(pool_id, JOB, filters=filters)
+    assert ([r.name for r in ranking.results], ranking.hidden) == (["new.txt"], 3)
+    nobody = ranker.rank_pool(pool_id, JOB, filters=Filters.parse(must=["welding"]))
+    assert (nobody.results, nobody.total, nobody.hidden) == ([], 0, 4)
 
 
 def test_new_and_deleted_resumes_change_the_next_ranking(make_service):
@@ -375,6 +418,16 @@ def test_api_pool_from_start_to_end(client):
     ranking = client.post(f"{url}/rank", json={"job_description": JOB, "limit": 1}).json()
     best = ranking["results"][0]
     assert (ranking["total"], best["name"], best["score"]) == (3, "python.txt", 1)
+    filters = {"must": ["Engineers"], "nice": ["js"]}
+    wanted = {"job_description": JOB, "filters": filters}
+    filtered = client.post(f"{url}/rank", json=wanted).json()
+    assert (filtered["total"], filtered["hidden"]) == (2, 1)
+    assert filtered["results"][0]["check"] == {"missing": [], "lacking": ["js"], "excluded": []}
+    assert filtered["also"] == {"js": ["JavaScript"]}
+    (left_out,) = client.post(f"{url}/rank", json={**wanted, "hidden": True}).json()["results"]
+    assert left_out["name"] == "manager.txt"
+    vague = {"job_description": JOB, "filters": {"must": ["the"]}}
+    assert client.post(f"{url}/rank", json=vague).status_code == 422
     assert client.get(f"{url}/resumes/{best['id']}/text").json() == {"text": RESUMES[1][1]}
     file = client.get(f"{url}/resumes/{best['id']}/file")
     assert file.content == FILES[1][1]
@@ -464,7 +517,8 @@ def test_logs_hold_no_names_text_or_pool_ids(client, caplog):
     pool_id = client.post("/api/pools", json={"name": "Secretname"}).json()["id"]
     add(client, pool_id, FILES)
     wait_until(lambda: client.get(f"/api/pools/{pool_id}").json()["ready"] == 3)
-    client.post(f"/api/pools/{pool_id}/rank", json={"job_description": JOB})
+    filters = {"must": ["Django"]}
+    client.post(f"/api/pools/{pool_id}/rank", json={"job_description": JOB, "filters": filters})
     ours = [r.getMessage() for r in caplog.records if r.name.startswith("contextual_matching")]
     assert any("route=/api/pools/{pool_id}/rank" in m and "compare=" in m for m in ours)
     assert not any(word in m for m in ours for word in (pool_id, "Secretname", "python", "Django"))
@@ -488,6 +542,8 @@ def test_pool_commands(tmp_path, capsys):
     pool_id = cmatch("create", "Backend").strip()
     assert "3 new resumes" in cmatch("add", pool_id, str(folder))
     assert "python.txt" in cmatch("rank", pool_id, str(tmp_path / "job.txt")).splitlines()[1]
+    filtered = cmatch("rank", pool_id, str(tmp_path / "job.txt"), "--must", "Django")
+    assert "2 more left out" in filtered and "3 resumes ranked" in filtered
     assert "Backend" in cmatch("list")
     cmatch("delete", pool_id)
     assert "Backend" not in cmatch("list")
