@@ -72,7 +72,7 @@
   --pane-radius: calc(var(--radius) + var(--space-4));
   --target: 2.75rem;
   --bar: 4.5rem;
-  --job-pane: 21rem;
+  --job-pane: clamp(21rem, 24vw, 32rem);
   --list-pane: 29rem;
 
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
@@ -162,7 +162,7 @@ ol {
 .bar,
 .model-status,
 .columns {
-  max-width: 104rem;
+  max-width: 160rem;
   margin-inline: auto;
   padding-inline: var(--space-4);
 }
@@ -385,7 +385,8 @@ main,
   --middle: calc(var(--under-left, 0rem) + var(--clear) / 2);
   --sheet: min(var(--clear) * 0.42, 42cqh);
   --horizon: 2cqh;
-  --front: calc(100cqh - 3rem);
+  /* Keeps the pile near the middle. On small stages a far sheet that slides up just fits. */
+  --front: calc(100cqh - max(3rem, 12cqh));
   --reach: calc(var(--front) - var(--horizon));
   --distance: calc(var(--sheet) * 4);
   /* From the middle to the side of the floor at the front. */
@@ -395,16 +396,19 @@ main,
   --edge-right: max(0px, 100cqw - var(--middle) - var(--floor-half) * var(--size, 1));
 }
 
-/* Runs from the zero line (size 0.4) to below the bottom of the stage. */
+/* Runs from the zero line (size 0.4) to below the bottom of the stage (size 1.2). */
 .floor {
   position: absolute;
-  inset: calc(var(--horizon) + var(--reach) * 0.4) 0 0;
+  top: calc(var(--horizon) + var(--reach) * 0.4);
+  left: 0;
+  right: 0;
+  height: calc(var(--reach) * 0.8);
   background: linear-gradient(var(--floor-far), var(--floor-near));
   clip-path: polygon(
     calc(var(--middle) - var(--floor-half) * 0.4) 0,
     calc(var(--middle) + var(--floor-half) * 0.4) 0,
-    calc(var(--middle) + var(--floor-half)) 100%,
-    calc(var(--middle) - var(--floor-half)) 100%
+    calc(var(--middle) + var(--floor-half) * 1.2) 100%,
+    calc(var(--middle) - var(--floor-half) * 1.2) 100%
   );
 }
 

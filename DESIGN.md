@@ -133,7 +133,7 @@ sheet and has no token.
 | `--pane-radius` | `calc(var(--radius) + var(--space-4))` | Glass panes. The stage around them adds `--space-4` |
 | `--target` | `2.75rem` | Smallest height of anything that can be pressed |
 | `--bar` | `4.5rem` | Height of the top bar from 60rem |
-| `--job-pane` | `21rem` | Width of the job description from 86rem |
+| `--job-pane` | `clamp(21rem, 24vw, 32rem)` | Width of the job description from 86rem |
 | `--list-pane` | `29rem` | Width of the list from 86rem |
 
 An outer corner is the inner corner plus the padding between them, as in `.segments`. Paper keeps
@@ -182,7 +182,7 @@ motion, everything changes at once.
 | From 60rem | Job description beside the stage and list |
 | From 86rem | The stage fills the width. The job description on the left and the list on the right are glass panes in front of it |
 
-The page is at most 104rem wide. From 60rem the top bar and the job description stay in view while the
+The page fills the window up to 160rem. From 60rem the top bar and the job description stay in view while the
 list scrolls, and from 86rem the stage does too. The top bar has a fixed height, so longer messages go
 below it.
 
@@ -190,6 +190,8 @@ below it.
 
 - **Distance is the score** in the chosen order, limited to 0 to 1. `web/src/stage.js` holds the
   formula, shared by the sheets and the rule. Never move a sheet closer for any other reason.
+- **The front line is 12% above the bottom edge,** so the pile stands near the middle. On a small
+  stage there is no room to go higher: a far sheet that slides up just fits.
 - **The sheet that is pointed at slides up out of the pile** until its name is above the sheets in
   front of it, and stays behind them. A far sheet also grows to `--held`, so that its name can be read.
   It never comes to the front or covers the pile.
@@ -225,7 +227,7 @@ below it.
 | Pages of a PDF, `PdfPages` | Drawn by PDF.js and not by the viewer of the browser, because a phone may have none and Chrome draws its own too small while it imitates a phone. Pages stand below each other on `--room`, as wide as the window allows but at most 56rem. "Smaller" and "Larger" go from 100% to 300%, and only the area with the pages scrolls sideways. The middle of what shows stays in place. The buttons stand in one row with "Marked text" and "Original" if there is room. "Open in a new tab" stays, also when a PDF cannot be shown, because the browser's viewer can print, save, follow links and ask for a password. PDF.js is loaded only when it is needed, and from this server |
 | Reasons, `Reason` and `MarkedText` | Only after a ranking, in the resume view. One line per score: a button that shows or hides its marks, and what the score comes from. An open eye and a filled mark mean shown; a struck-through eye, a hollow mark and muted text mean hidden, and the text never describes hidden marks. The rules are folded under "How to read this", but that the blue is an estimate and the numbers are often wrong stays visible with them. Keywords have an amber tint and a line, sentences a blue tint without one, so the two differ without color. Amber appears at once; blue and the numbers follow when the server has found them. Pressing a job sentence outlines the closest resume sentence in ink, without a tint, because blue means that a sentence raises the score. The text beside Meaning says that it can be unrelated, or that none is clearly close, with the similarity rounded down, and a small window scrolls to that text if nothing is close. Sentences that lead to one in the other text are underlined while pointed at. A ranked PDF opens as marked text, and "Original" shows its pages |
 | Checklist, `Checklist` | Above the reasons in the resume view: one line per field in use, with the keywords that the resume has and lacks. Words say it, no ticks or colors |
-| Comparison, in `ResumeView` | After a ranking, the job description is on paper too, left of the resume. Without a job description, the keywords that the resumes were ranked by stand there under the name Keywords. A window narrower than 60rem or lower than 36rem has no room for two texts: it shows one, the resume first, and a switch that stays in view flips to the other one with a short fade. Each text keeps its place. The window is as wide as the page, at most 104rem, with two equal columns and lines of at most 75ch. "Original" keeps that width, so switching does not move the buttons. Both have the same marks. A number, ink on paper reversed, joins a job sentence with the resume sentence that pressing it finds, so pairs show without pressing. The two always agree. A number needs no blue, and blue needs no number, because one says what matches and the other what raises the score. Pressing a mark outlines it on both sides and scrolls the other one, and a small window flips to it. Without a partner nothing flips. Pressing again clears it. The outline is ink and not a new color. Marks and sentences in the job description are also reached with the Tab key, each word once. Its number belongs to the sentence and is no button of its own. A sentence holds other buttons, so its own button is not visible and the sentence shows the focus. They are part of a text, so they are smaller than `--target` |
+| Comparison, in `ResumeView` | After a ranking, the job description is on paper too, left of the resume. Without a job description, the keywords that the resumes were ranked by stand there under the name Keywords. A window narrower than 60rem or lower than 36rem has no room for two texts: it shows one, the resume first, and a switch that stays in view flips to the other one with a short fade. Each text keeps its place. The window is at most 104rem wide, with two equal columns and lines of at most 75ch. "Original" keeps that width, so switching does not move the buttons. Both have the same marks. A number, ink on paper reversed, joins a job sentence with the resume sentence that pressing it finds, so pairs show without pressing. The two always agree. A number needs no blue, and blue needs no number, because one says what matches and the other what raises the score. Pressing a mark outlines it on both sides and scrolls the other one, and a small window flips to it. Without a partner nothing flips. Pressing again clears it. The outline is ink and not a new color. Marks and sentences in the job description are also reached with the Tab key, each word once. Its number belongs to the sentence and is no button of its own. A sentence holds other buttons, so its own button is not visible and the sentence shows the focus. They are part of a text, so they are smaller than `--target` |
 | Saved pools, `SavedPools` | A list of names that open a pool, and a field to make one. Says that resumes are stored, and until when |
 | Open pool, `PoolView` | Like the resume list, for thousands of resumes. Shows 50 rows and "Show 50 more". Only the first 50 rows slide. Rows have no remove button; a resume is deleted from its full view |
 | Progress, `.progress` | One bar for sending and reading, with the numbers below it. Ranking works before it is full |
