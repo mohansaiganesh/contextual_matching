@@ -17,10 +17,8 @@ const times = (count) => (count === 1 ? 'once' : count === 2 ? 'twice' : `${coun
 const wordText = ({ shown, job, resume }) =>
   `“${shown}” is in the job description ${times(job)} and in the resume ${times(resume)}.`
 
-const pairText = ({ number, resume }) =>
-  resume === 1
-    ? `To the model, job sentence ${number} is the closest to this resume sentence.`
-    : `To the model, job sentence ${number} is the closest to ${resume} resume sentences.`
+const sharedText = ({ job }) =>
+  `To the model, this is the closest resume sentence to ${job} job sentences. It can still be unrelated.`
 
 const sentenceText = ({ nearest, similarity }, { match_limit }) =>
   nearest === null
@@ -31,11 +29,12 @@ const sentenceText = ({ nearest, similarity }, { match_limit }) =>
 
 const MEANING_TEXT = {
   loading: 'Finding the sentences that raise it most…',
-  found:
-    'The blue sentences raise it most, by estimate. Their numbers often lead to the wrong job sentence.',
+  found: 'The blue sentences raise it most, by estimate.',
   hidden: 'The sentences that raise it most are hidden.',
   none: 'No single sentence stands out.',
 }
+
+const NUMBERS_TEXT = ' Numbers join the closest sentences, and are often wrong.'
 
 function Line({ kind, name, score, shown, onSwitch, children }) {
   return (
@@ -71,6 +70,7 @@ export default function Reason({
 }) {
   const { keyword_score: keyword, semantic_score: semantic, words } = result
   const state = meaning.state === 'found' && !shown.meaning ? 'hidden' : meaning.state
+  const numbered = shown.meaning && counts?.linked > 0
   return (
     <div ref={ref} className="reason" role="group" aria-label="Why it ranks here">
       {keyword !== null && (
@@ -94,10 +94,10 @@ export default function Reason({
         >
           <p role="status" className={meaning.state === 'error' ? 'field-error' : undefined}>
             {selected?.number
-              ? pairText(selected)
+              ? sharedText(selected)
               : selected?.sentence !== undefined
                 ? sentenceText(selected, limits)
-                : (meaning.message ?? MEANING_TEXT[state])}
+                : (meaning.message ?? MEANING_TEXT[state] + (numbered ? NUMBERS_TEXT : ''))}
           </p>
         </Line>
       )}
@@ -108,10 +108,11 @@ export default function Reason({
           filler words such as “and” do not count as keywords, but “test” and “tests” are different
           words.
           {semantic !== null &&
-            ' Blue sentences raise the meaning score most, the darker ones more, so a sentence that ' +
-              'matches can be unmarked. Press a job sentence to see the closest resume sentence. It ' +
-              'can still be unrelated. The number of a blue sentence leads to the job sentence that ' +
-              'the model finds closest.'}
+            ' Blue sentences raise the meaning score most, the darker ones more. A number joins a ' +
+              'job sentence with the resume sentence that the model finds closest, which can still ' +
+              'be unrelated. The two are separate: a match that hardly changes the score has a number ' +
+              'but is not blue. A job sentence is blue if the one it leads to is. Press a job ' +
+              'sentence to see how similar the two are.'}
         </p>
       </details>
       {semantic !== null && (

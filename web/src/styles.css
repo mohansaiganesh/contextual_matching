@@ -1642,21 +1642,19 @@ html:has(.view[open]) {
 }
 
 .view-paper mark.keyword,
-.view-paper .sentence,
-.view-paper mark:has(> .pair) {
+.view-paper .sentence {
   cursor: pointer;
 }
 
-.sentence,
-.found {
+.sentence {
   border-radius: 2px;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
 }
 
-/* A job sentence leads to the closest one of the resume. */
+/* A sentence that leads to one in the other text. */
 @media (hover: hover) {
-  .sentence:hover:not(:has(.keyword:hover, .pair:hover)) {
+  .sentence:hover:not(:has(.keyword:hover)) {
     text-decoration: underline 1px var(--muted-ink);
     text-underline-offset: 0.2em;
   }

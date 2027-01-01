@@ -6,7 +6,7 @@ import FileName from './FileName.jsx'
 import { isPdf, isStored, isText } from './files.js'
 import { plainPassages } from './lines.js'
 import MarkedText from './MarkedText.jsx'
-import { applyLimits, readChoices, storeChoices, withChoice } from './marks.js'
+import { applyLimits, numberPairs, readChoices, storeChoices, withChoice } from './marks.js'
 import Reason from './Reason.jsx'
 import { countWord } from './words.js'
 
@@ -24,37 +24,6 @@ function trimPassages(passages) {
     if (index === length - 1) text = text.trimEnd()
     return { ...passage, text }
   })
-}
-
-/**
- * Gives the passages of both texts that belong together the same number, in the order of the job.
- * Each passage also gets its position as `at`.
- */
-function numberPairs({ job, passages }) {
-  const matched = [...new Set(passages.map(({ match }) => match))]
-  const order = matched.filter((match) => match !== null).sort((a, b) => a - b)
-  const numberOf = (match) => (match === null ? undefined : order.indexOf(match) + 1)
-  return {
-    passages: trimPassages(
-      passages.map((one, at) => ({ ...one, at, number: numberOf(one.match) })),
-    ),
-    job: trimPassages(
-      job.map((one, at) => {
-        const strength = Math.max(
-          0,
-          ...passages.filter(({ match }) => match === at).map((passage) => passage.strength),
-        )
-        // Sending a form turns every line break into two characters.
-        return {
-          ...one,
-          text: one.text.replaceAll('\r\n', '\n'),
-          strength,
-          number: strength ? numberOf(at) : undefined,
-          at,
-        }
-      }),
-    ),
-  }
 }
 
 /** What the server found out about the two texts. Nothing to do without a meaning score. */
@@ -78,13 +47,15 @@ function useMeaning(file, reason) {
 
 /** Both texts with the marks that the limits leave, and how many there are. */
 function markedTexts(found, limits) {
-  const texts = applyLimits(found, limits)
+  const { job, passages } = numberPairs(applyLimits(found, limits))
   return {
-    ...numberPairs(texts),
+    // Sending a form turns every line break into two characters.
+    job: trimPassages(job.map((one) => ({ ...one, text: one.text.replaceAll('\r\n', '\n') }))),
+    passages: trimPassages(passages),
     counts: {
-      compared: texts.job.filter(({ nearest }) => nearest !== undefined).length,
-      linked: texts.job.filter(({ nearest }) => nearest != null).length,
-      marked: texts.passages.filter(({ strength }) => strength > 0).length,
+      compared: job.filter(({ nearest }) => nearest !== undefined).length,
+      linked: job.filter(({ nearest }) => nearest != null).length,
+      marked: passages.filter(({ strength }) => strength > 0).length,
     },
   }
 }
@@ -140,6 +111,12 @@ function Comparison({ file, text, reason }) {
     })
   }
 
+  /** A number leads to the one job sentence that has it, or to all of them. */
+  const selectInResume = (mark) => {
+    const having = job.filter(({ number }) => number !== undefined && number === mark.number)
+    select(having.length === 1 ? { sentence: having[0].at } : mark, resumePane)
+  }
+
   const choose = (next) => {
     storeChoices(next)
     setChoices(next)
@@ -152,10 +129,10 @@ function Comparison({ file, text, reason }) {
     nearest: sentence?.nearest,
     similarity: sentence?.similarity,
     shown: spelled.get(selected.word),
-    job: selected.word && countWord(jobDescription, selected.word),
-    resume: selected.word
-      ? countWord(text, selected.word)
-      : resume.filter(({ number }) => number === selected.number).length,
+    job: selected.word
+      ? countWord(jobDescription, selected.word)
+      : job.filter(({ number }) => number === selected.number).length,
+    resume: selected.word && countWord(text, selected.word),
   }
   return (
     <div className="view-body">
@@ -197,7 +174,7 @@ function Comparison({ file, text, reason }) {
               keywords={keywords}
               selected={selected}
               outlined={sentence?.nearest ?? undefined}
-              onSelect={(mark) => select(mark, resumePane)}
+              onSelect={selectInResume}
             />
           </p>
         </section>

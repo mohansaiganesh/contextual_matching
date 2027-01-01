@@ -52,8 +52,6 @@ class Passage:
     text: str
     # How much the passage raises the meaning score, as a share of the strongest effect, or 0.
     effect: float
-    # If it raises the score, the position of the passage of the job description closest to it.
-    match: int | None = None
 
 
 @dataclass(frozen=True)
@@ -151,7 +149,7 @@ def shares(effects: np.ndarray) -> list[float]:
 
 
 def can_match(pieces: Sequence[str], end: int) -> list[int]:
-    """The passages of a job description that a sentence can belong to.
+    """The passages of a job description that can lead to a sentence of a resume.
 
     Leaves out headings, and all that lies after ``end``, where the model stops reading.
     """
@@ -178,17 +176,12 @@ def _in_capitals(line: str) -> bool:
     return len(line) in HEADING_LENGTH and line.isupper() and only_words
 
 
-def closest(sentences: np.ndarray, job: np.ndarray) -> list[int]:
-    """For each sentence of a resume, the row of the most similar one of the job description.
+def nearest(job: np.ndarray, sentences: np.ndarray) -> list[tuple[int, float]]:
+    """For each sentence of a job description, the row of the most similar one of a resume, and how
+    similar the two are.
 
     The model was trained on whole texts, and is right for about half of such single sentences:
     see ``scripts/check_links.py``.
     """
-    return (sentences @ job.T).argmax(axis=1).tolist()
-
-
-def nearest(job: np.ndarray, sentences: np.ndarray) -> list[tuple[int, float]]:
-    """For each sentence of a job description, the row of the most similar one of a resume, and how
-    similar the two are."""
     similarities = job @ sentences.T
     return [(int(row.argmax()), float(row.max())) for row in similarities]

@@ -37,7 +37,6 @@ from .retrieval.explain import (
     Passage,
     can_be_found,
     can_match,
-    closest,
     matched_words,
     nearest,
     passage_effects,
@@ -316,7 +315,7 @@ class RankingService:
 
     def explain(self, job_description: str, text: str) -> Explanation:
         """The job description and the resume in passages: how much those of the resume raise its
-        meaning score, and which passages of the two are closest to each other.
+        meaning score, and which of them is closest to each passage of the job description.
 
         Without a model, no passage has an effect or a link.
         """
@@ -339,8 +338,7 @@ class RankingService:
                 raise BusyError("Other resumes are being explained. Try again in a moment.")
             try:
                 effects = shares(self._effects(query, text, pieces))
-                matches, links = self._links(job, pieces, effects)
-                kept = links, list(zip(effects, matches, strict=True))
+                kept = self._links(job, pieces), effects
             finally:
                 self._explaining.release()
             with self._lock:
@@ -350,41 +348,30 @@ class RankingService:
         links, effects = kept
         return Explanation(
             [JobPassage(piece, *link) for piece, link in zip(job, links, strict=True)],
-            [Passage(piece, *effect) for piece, effect in zip(pieces, effects, strict=True)],
+            [Passage(piece, effect) for piece, effect in zip(pieces, effects, strict=True)],
         )
 
     def _links(
-        self, job: list[str], pieces: list[str], effects: list[float]
-    ) -> tuple[list[int | None], list[tuple[bool, int | None, float | None]]]:
-        """For each piece with an effect, the position of the closest passage of the job. For each
-        passage of the job, whether it was compared, the position of the closest piece, and how
-        similar that one is."""
-        matches: list[int | None] = [None] * len(pieces)
+        self, job: list[str], pieces: list[str]
+    ) -> list[tuple[bool, int | None, float | None]]:
+        """For each passage of the job, whether it was compared, the position of the closest piece,
+        and how similar that one is."""
         links: list[tuple[bool, int | None, float | None]] = [(False, None, None)] * len(job)
-        wanted = [at for at, effect in enumerate(effects) if effect]
         found = can_be_found(pieces)
         end = self.worker.in_background(lambda model: model.query_end("".join(job)))
         candidates = can_match(job, end)
-        compared = sorted({*wanted, *found})
-        if not candidates or not compared:
-            return matches, links
+        if not candidates or not found:
+            return links
         questions = self._embed_sentences(
             [job[at] for at in candidates], lambda model, texts: model.embed_queries(texts)
         )
         sentences = self._embed_sentences(
-            [pieces[at] for at in compared],
+            [pieces[at] for at in found],
             lambda model, texts: np.stack([parts[0] for parts in model.embed_documents(texts)]),
         )
-        row_of = {at: row for row, at in enumerate(compared)}
-        if wanted:
-            rows = closest(sentences[[row_of[at] for at in wanted]], questions)
-            for at, row in zip(wanted, rows, strict=True):
-                matches[at] = candidates[row]
-        if found:
-            pairs = nearest(questions, sentences[[row_of[at] for at in found]])
-            for at, (row, similarity) in zip(candidates, pairs, strict=True):
-                links[at] = (True, found[row], similarity)
-        return matches, links
+        for at, (row, similarity) in zip(candidates, nearest(questions, sentences), strict=True):
+            links[at] = (True, found[row], similarity)
+        return links
 
     def _embed_sentences(self, pieces: list[str], embed: Callable) -> np.ndarray:
         """One row per piece, in small groups so that rankings can go between."""

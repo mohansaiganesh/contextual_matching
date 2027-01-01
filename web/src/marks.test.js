@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { applyLimits, parseChoices, roundedDown, strengths, withChoice } from './marks.js'
+import { applyLimits, numberPairs, parseChoices, roundedDown, strengths, withChoice } from './marks.js'
 
 const STANDARD = { match_limit: 0.62, least_effect: 0.25, strong_effect: 0.6, most_marked: 6 }
 
@@ -29,8 +29,8 @@ test('a job sentence leads to the closest one only from the limit on', () => {
       { text: 'c:', compared: false, nearest: null, similarity: null },
     ],
     passages: [
-      { text: 'x', effect: 1, match: 0 },
-      { text: 'y', effect: 0.1, match: 1 },
+      { text: 'x', effect: 1 },
+      { text: 'y', effect: 0.1 },
     ],
   }
   const standard = applyLimits(explained, STANDARD)
@@ -39,12 +39,45 @@ test('a job sentence leads to the closest one only from the limit on', () => {
     [1, null, undefined],
   )
   assert.deepEqual(standard.passages, [
-    { text: 'x', strength: 2, match: 0 },
-    { text: 'y', strength: 0, match: null },
+    { text: 'x', strength: 2 },
+    { text: 'y', strength: 0 },
   ])
   const lower = applyLimits(explained, { ...STANDARD, match_limit: 0.6, least_effect: 0.1 })
   assert.equal(lower.job[1].nearest, 0)
-  assert.deepEqual(lower.passages[1], { text: 'y', strength: 1, match: 1 })
+  assert.deepEqual(lower.passages[1], { text: 'y', strength: 1 })
+})
+
+test('numbers show what pressing a job sentence finds', () => {
+  const link = (nearest, similarity) => ({ text: 'job', compared: true, nearest, similarity })
+  const explained = {
+    job: [
+      { text: 'heading:', compared: false, nearest: null, similarity: null },
+      link(3, 0.69),
+      link(0, 0.65),
+      link(1, 0.48),
+      link(3, 0.63),
+    ],
+    // The second one is blue, but no job sentence is clearly close to it.
+    passages: [1, 0.36, 0, 0].map((effect) => ({ text: 'resume', effect })),
+  }
+  const of = (limits) => {
+    const { job, passages } = numberPairs(applyLimits(explained, { ...STANDARD, ...limits }))
+    const marks = (texts) => texts.map(({ number, strength }) => [number, strength])
+    return [marks(job), marks(passages)]
+  }
+  const none = [undefined, 0]
+  assert.deepEqual(of({}), [
+    [none, [1, 0], [2, 2], none, [1, 0]],
+    [[2, 2], [undefined, 1], none, [1, 0]],
+  ])
+  assert.deepEqual(of({ match_limit: 0.45 }), [
+    [none, [1, 0], [2, 2], [3, 1], [1, 0]],
+    [[2, 2], [3, 1], none, [1, 0]],
+  ])
+  assert.deepEqual(of({ match_limit: 0.8 }), [
+    [none, none, none, none, none],
+    [[undefined, 2], [undefined, 1], none, none],
+  ])
 })
 
 test('ignores stored choices that are broken or out of range', () => {

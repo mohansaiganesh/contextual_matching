@@ -2,9 +2,9 @@
 
     python scripts/check_links.py
 
-The page shows such links in an opened resume, in both directions. Every pair below says the same
-in other words, and all of them are made up. This does not measure rankings, which compare whole
-texts: `cmatch evaluate` does.
+The page shows such links in an opened resume, as numbers and when a job sentence is pressed. Every
+pair below says the same in other words, and all of them are made up. This does not measure
+rankings, which compare whole texts: `cmatch evaluate` does.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ import numpy as np
 from contextual_matching.config import CLEAR_MATCH_SIMILARITY, FINETUNED_MODEL_DIR
 from contextual_matching.models.biencoder import BiEncoder, default_device, load_tokenizers
 from contextual_matching.retrieval.dense import DenseScorer
-from contextual_matching.retrieval.explain import closest, nearest
+from contextual_matching.retrieval.explain import nearest
 
 # For every job, its sentences and what a matching resume says. None has no partner.
 JOBS = {
@@ -124,14 +124,15 @@ JOBS = {
 
 
 def count_right(embed_job, embed_resume) -> list[int]:
-    """For every job, how many resume sentences lead to the right job sentence."""
+    """For every job, how many of its sentences have the right resume sentence as the closest."""
     counts = []
     for pairs in JOBS.values():
-        partners = [(at, said) for at, (_, said) in enumerate(pairs) if said]
-        found = closest(
-            embed_resume([said for _, said in partners]), embed_job([asked for asked, _ in pairs])
+        partners = [(asked, said) for asked, said in pairs if said]
+        found = nearest(
+            embed_job([asked for asked, _ in partners]),
+            embed_resume([said for _, said in partners]),
         )
-        counts.append(sum(at == row for (at, _), row in zip(partners, found, strict=True)))
+        counts.append(sum(at == row for at, (row, _) in enumerate(found)))
     return counts
 
 
@@ -180,10 +181,9 @@ def main() -> None:
     parser.add_argument("--model", default=FINETUNED_MODEL_DIR, help="fine-tuned model to measure")
     args = parser.parse_args()
     sizes = [sum(said is not None for _, said in pairs) for pairs in JOBS.values()]
-    guess = sum(size / len(pairs) for size, pairs in zip(sizes, JOBS.values(), strict=True))
     print(f"{'':12}{''.join(f'{name:>12}' for name in JOBS)}{'all':>12}")
     print(f"{'pairs':12}{''.join(f'{size:12}' for size in sizes)}{sum(sizes):12}")
-    print(f"{'guessing':12}{'':{12 * len(JOBS)}}{guess:12.1f}")
+    print(f"{'guessing':12}{'':{12 * len(JOBS)}}{len(JOBS):12}")
     models = {
         "DPR base": lambda: dpr(BiEncoder.base()),
         "fine-tuned": lambda: dpr(BiEncoder.load(args.model)),

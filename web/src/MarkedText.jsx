@@ -25,15 +25,15 @@ const asButton = (select, pressed, label) => ({
 
 /**
  * A text with marks: the words in `keywords`, and the passages that have a strength. A passage with
- * a `number` belongs to those with the same number in the other text. Headings and list items look
- * like that.
+ * a `number` belongs to those with the same number in the other text, and can be pressed to select
+ * them. Headings and list items look like that.
  *
  * A passage of the job description can be pressed to select it, unless its `nearest` is undefined.
  * `outlined` is the position of the passage that such a selection outlines here.
  *
  * `selected` is `{ word }`, `{ number }`, `{ sentence }` or null, where `sentence` is a
  * position. With `controls`, the keyboard can select too. One of the two texts needs that, because
- * the other one has the same words and numbers.
+ * the other one has the same words, and its sentences are found from there.
  */
 export default function MarkedText({
   passages,
@@ -79,20 +79,20 @@ export default function MarkedText({
   }
 
   const passage = ({ text, strength, number, at, nearest }, index) => {
-    const pressable = nearest !== undefined
+    const leads = nearest !== undefined
+    const pressable = leads || number !== undefined
     const found = outlined !== undefined && at === outlined
-    if (!strength && !pressable && !found) return <span key={index}>{words(text)}</span>
+    if (!strength && !pressable) return <span key={index}>{words(text)}</span>
     const [sentence, space] = splitEnd(text)
     const active = found || (number !== undefined && selected?.number === number)
-    const choose = () => onSelect({ sentence: at })
-    const pair = () => onSelect({ number })
-    const pressSentence = pressable ? choose : number !== undefined ? pair : undefined
+    const choose = () => onSelect(leads ? { sentence: at } : { number })
+    const label = `Find the closest resume sentence to: ${sentence}`
     // The sentence holds other buttons, so it cannot be one itself. This one is not visible, and the
     // sentence shows its focus.
-    const button = pressable && (
+    const button = leads && controls && (
       <span
         className="find"
-        {...asButton(choose, found, `Find the closest resume sentence to: ${sentence}`)}
+        {...asButton(choose, found, number === undefined ? label : `${number}. ${label}`)}
         onClick={press(choose)}
       />
     )
@@ -100,7 +100,6 @@ export default function MarkedText({
       strength && 'meaning',
       strength > 1 && 'strong',
       pressable && 'sentence',
-      !strength && found && 'found',
     ]
     const Tag = strength ? 'mark' : 'span'
     return (
@@ -108,18 +107,10 @@ export default function MarkedText({
         <Tag
           className={kinds.filter(Boolean).join(' ')}
           data-selected={active || undefined}
-          onClick={pressSentence && press(pressSentence)}
+          onClick={pressable ? press(choose) : undefined}
         >
           {button}
-          {number !== undefined && (
-            <span
-              className="pair"
-              onClick={press(pair)}
-              {...(controls && asButton(pair, active && !found, `${number}: show in the resume`))}
-            >
-              {number}
-            </span>
-          )}
+          {number !== undefined && <span className="pair">{number}</span>}
           {words(sentence)}
         </Tag>
         {space}

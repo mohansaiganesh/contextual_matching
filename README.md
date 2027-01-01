@@ -200,7 +200,7 @@ Without a GPU, 20 users rank a small pool in about 1.2 seconds, but adding takes
 
 - ✅ **Combined ranking:** keyword and meaning scores are merged into one order, and each resume shows both parts.
 - ✅ **Saved pools:** add up to 20,000 resumes once and rank them as often as you like. You can rank while resumes are still being added, and adding continues after a restart.
-- ✅ **Shows why a resume ranks where it does:** open a ranked resume to see it beside the job description, with the matching keywords in amber on both sides and the sentences that raise the meaning score most in blue. Press a word or a numbered sentence to find its partner.
+- ✅ **Shows why a resume ranks where it does:** open a ranked resume to see it beside the job description, with the matching keywords in amber on both sides and the sentences that raise the meaning score most in blue. Numbers join the sentences that are closest. Press a word or a sentence to find its partner.
 - ✅ **Several users at once:** one worker owns the model and serves rankings before new resumes. When too many people wait, the server says so instead of slowing down for everyone.
 - ✅ **Says when nobody fits:** if even the best resume is far from the field of the job, a notice says so. It needs a job description of at least 50 words, and it cannot tell a wrong IT role from the right one.
 - ✅ **Three ways to sort:** in the web page, reorder a finished ranking by Combined, Keywords or Meaning without running it again.
@@ -464,24 +464,24 @@ A resume that is opened after a ranking stands beside the job description, and b
 
 - **Amber words** are in the job description too. Capitals and punctuation do not matter, but "test" does not match "tests". Filler words such as "and" do not count. The line above the texts names the strongest words. Press a word to outline it in both texts and scroll to it.
 - **Blue sentences** raise the meaning score most, the darker ones more. The model reads a resume as a whole and does not match single words, so this is an estimate: up to 256 versions of the resume, each without some of its sentences, are compared with the job description. It takes one to three seconds on a GPU, and up to about 15 without one.
-- **Numbers** link each blue sentence to the job sentence that the fine-tuned model finds closest. Sentences after the first 512 tokens of the job description get none, because the model does not read them.
-- **Job sentences** lead the other way: press one to outline the closest resume sentence, blue or not. So a skill that is in both texts can be found here although its sentence is not blue, because it hardly changes the score of the whole resume. If no sentence is similar enough, the page says so. Headings, and what the model does not read, cannot be pressed.
+- **Numbers** join a job sentence with the resume sentence that the fine-tuned model finds closest, blue or not. Blue and numbers are separate: a skill that is in both texts can have a number and no blue, because it hardly changes the score of the whole resume, and a blue sentence can have no number, because no job sentence leads to it. Job sentences that lead to the same resume sentence share its number. A job sentence is blue if the resume sentence it leads to is.
+- **Press a job sentence** to outline its resume sentence and see how similar the two are, or a numbered resume sentence to find the way back. If no resume sentence is similar enough, the job sentence has no number and the page says so when you press it. Headings, and what the model does not read after the first 512 tokens of the job description, cannot be pressed.
 - **Adjust the marks** changes three limits while you watch: how similar a resume sentence must be to be shown for a job sentence (0.62), the least effect of a blue sentence (25% of the strongest), and how many are blue at most (6). They change only what is marked, never a score or the order. Your browser remembers them. Lower values find more, and more of it is wrong: in five runs of the estimate on one made-up resume, a mere date line reached 25% twice.
 
 The blue can fall on a name or a contact line. The model does react to those, which is one more reason not to use the scores for hiring decisions. On 17 made-up resumes, removing the blue sentences lowered the similarity by 0.028 on average, and removing random sentences of the same length changed it by 0.001.
 
 **Read the numbers critically.** `python scripts/check_links.py` tests them with 27 made-up sentence pairs from three jobs:
 
-| Model | Right job sentence |
+| Model | Right resume sentence |
 | --- | --- |
-| Guessing | 2 to 3 of 27 |
-| DPR base | 13 of 27 |
-| DPR fine-tuned, used for the numbers | 13 of 27 |
-| MiniLM | 19 of 27 |
+| Guessing | 3 of 27 |
+| DPR base | 11 of 27 |
+| DPR fine-tuned, used for the numbers | 12 of 27 |
+| MiniLM | 22 of 27 |
 
-This says little about the ranking. The model was trained to compare whole texts, and there fine-tuning helps a lot: it finds 325 instead of 243 of 500 relevant resumes. MiniLM is better at single sentences, but the numbers are meant to show what the ranking model does.
+This says little about the ranking. The model was trained to compare whole texts, and there fine-tuning helps a lot: it finds 325 instead of 243 of 500 relevant resumes. MiniLM is better at single sentences, but it has no part in the ranking, so its numbers could show a match that the ranking model never saw. The numbers therefore come from the ranking model on purpose, mistakes included. They still explain a rank less directly than the blue does: blue shows what raises the score, by estimate, while a number shows how the same model sees two single sentences, which the ranking never compares.
 
-**A closest sentence can be unrelated.** There always is one, even in a resume from another profession, so the page shows it only from a similarity of 0.62, unless you choose another limit. The same script measures this from the job to the resume:
+**A closest sentence can be unrelated.** There always is one, even in a resume from another profession, so the page shows it, and its number, only from a similarity of 0.62, unless you choose another limit. The same script measures what is left with this limit:
 
 | The resume | Shown | Not shown |
 | --- | --- | --- |

@@ -65,8 +65,7 @@ export function strengths(effects, { least_effect, strong_effect, most_marked })
 }
 
 /**
- * Applies the limits to an explained resume. Its passages get a `strength`, and lose their `match`
- * without one. Those of the job get the closest passage of the resume as `nearest`: null if it is
+ * Applies the limits to an explained resume. Its passages get a `strength`. Those of the job get the closest passage of the resume as `nearest`: null if it is
  * below the limit, undefined if the model did not compare them.
  */
 export function applyLimits({ job, passages }, limits) {
@@ -80,16 +79,31 @@ export function applyLimits({ job, passages }, limits) {
       similarity,
       nearest: compared && similarity !== null ? leadsTo(nearest, similarity, limits) : undefined,
     })),
-    passages: passages.map(({ text, match }, at) => ({
-      text,
-      strength: marked[at],
-      match: marked[at] ? match : null,
-    })),
+    passages: passages.map(({ text }, at) => ({ text, strength: marked[at] })),
   }
 }
 
 const leadsTo = (nearest, similarity, { match_limit }) =>
   similarity >= match_limit ? nearest : null
+
+/**
+ * Gives a job sentence and the resume sentence it leads to the same number, in the order of the job.
+ * Job sentences that lead to the same one share its number. They also get its strength, so that both
+ * look alike. Each passage gets its position as `at`.
+ */
+export function numberPairs({ job, passages }) {
+  const order = [...new Set(job.map(({ nearest }) => nearest ?? null))].filter((at) => at !== null)
+  const numberOf = (at) => (order.includes(at) ? order.indexOf(at) + 1 : undefined)
+  return {
+    job: job.map((one, at) => ({
+      ...one,
+      at,
+      number: numberOf(one.nearest),
+      strength: passages[one.nearest]?.strength ?? 0,
+    })),
+    passages: passages.map((one, at) => ({ ...one, at, number: numberOf(at) })),
+  }
+}
 
 /** Two decimals, rounded down, so that a number below a limit never looks equal to it. */
 export const roundedDown = (number) => (Math.floor(number * 100 + 1e-9) / 100).toFixed(2)

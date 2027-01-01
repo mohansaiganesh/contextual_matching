@@ -10,7 +10,6 @@ from contextual_matching.retrieval.bm25 import KeywordIndex
 from contextual_matching.retrieval.explain import (
     can_be_found,
     can_match,
-    closest,
     matched_words,
     nearest,
     passage_effects,
@@ -162,7 +161,7 @@ def test_without_the_model_nothing_is_marked(make_service, tmp_path):  # noqa: F
     found = make_service(model=tmp_path / "nothing").explain(JOB, RESUME)
     passages = found.passages
     assert "".join(p.text for p in passages) == RESUME
-    assert not any(p.effect or p.match for p in passages)
+    assert not any(p.effect for p in passages)
     assert [(p.text, p.compared, p.nearest) for p in found.job] == [(JOB, False, None)]
 
 
@@ -174,38 +173,21 @@ def test_headings_and_what_the_model_does_not_read_cannot_match():
     assert can_match([], 0) == []
 
 
-def test_the_closest_sentence_is_the_most_similar_one():
-    job = np.array([[1.0, 0.0], [0.0, 1.0]])
-    assert closest(np.array([[0.2, 0.9], [0.8, 0.1]]), job) == [1, 0]
-
-
-def test_a_marked_sentence_leads_to_its_job_sentence(make_service):  # noqa: F811
-    ranker = make_service()
-    found = ranker.explain(LONG_JOB, RESUME)
-    assert "".join(p.text for p in found.job) == LONG_JOB
-    assert "".join(p.text for p in found.passages) == RESUME
-    best = next(p for p in found.passages if p.text.strip() == PLANTED)
-    assert found.job[best.match].text.strip() == "Django and Python experience need."
-    assert all((p.match is not None) == (p.effect > 0) for p in found.passages)
-
-
 def test_a_job_with_other_line_breaks_is_not_mixed_up(make_service):  # noqa: F811
     ranker = make_service()
     for job in (LONG_JOB, LONG_JOB.replace("\n", " "), LONG_JOB.replace(". ", ".\r\n")):
         found = ranker.explain(job, RESUME)
         assert "".join(p.text for p in found.job) == job
-        best = next(p for p in found.passages if p.text.strip() == PLANTED)
-        assert "Django and Python" in found.job[best.match].text
+        asked = next(p for p in found.job if "Django and Python" in p.text)
+        assert found.passages[asked.nearest].text.strip() == PLANTED
 
 
 def test_a_sentence_past_the_limit_of_the_model_is_not_linked(make_service):  # noqa: F811
     embedder = WordEmbedder()
     embedder.query_end = lambda text: text.index("Django")
     found = make_service(embedder=embedder).explain(LONG_JOB, RESUME)
-    assert {found.job[p.match].text.strip() for p in found.passages if p.effect} == {
-        "Plan the budget of a hotel."
-    }
     assert [p.compared for p in found.job] == [False, True, False, False]
+    assert [p.nearest is not None for p in found.job] == [False, True, False, False]
 
 
 def test_job_sentences_do_not_lead_to_headings():
@@ -222,6 +204,8 @@ def test_a_job_sentence_has_a_closest_one_and_its_similarity():
 
 def test_a_job_sentence_leads_to_the_closest_resume_sentence(make_service):  # noqa: F811
     found = make_service().explain(LONG_JOB, RESUME)
+    assert "".join(p.text for p in found.job) == LONG_JOB
+    assert "".join(p.text for p in found.passages) == RESUME
     heading, hotel, django, floors = found.job
     assert (heading.compared, heading.nearest, heading.similarity) == (False, None, None)
     assert found.passages[django.nearest].text.strip() == PLANTED
@@ -282,7 +266,6 @@ def test_api_explains_an_uploaded_resume(make_service):  # noqa: F811
             "strong_effect": 0.6,
             "most_marked": 6,
         }
-        assert {p["match"] for p in answer.json()["passages"]} == {0, None}
         text = "".join(p["text"] for p in ask("a.docx", make_docx()).json()["passages"])
         assert text == "Python developer\nDjango in a table"
         assert ask("a.txt", b"x", job=" ").status_code == 422
