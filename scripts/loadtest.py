@@ -64,7 +64,18 @@ def make_job(rng: random.Random) -> str:
     return f"{role} wanted, reference {rng.randrange(10**9)}. You know {wanted}. " * 4
 
 
-def rank_as_users(url: str, pool: str, users: int, seconds: float) -> list[float]:
+def make_filters(rng: random.Random, keywords: int) -> dict:
+    """Two nice-to-haves for each must-have, which is met by any of three skills."""
+    skills = " ".join(ROLES.values()).split()
+    return {
+        "must": [" or ".join(rng.sample(skills, 3)) for _ in range(keywords // 3)],
+        "nice": rng.sample(skills, keywords - keywords // 3),
+    }
+
+
+def rank_as_users(
+    url: str, pool: str, users: int, seconds: float, keywords: int = 0
+) -> list[float]:
     """Seconds per ranking, with every user sending the next one as soon as they have a result."""
     durations: list[float] = []
     errors: list[str] = []
@@ -75,9 +86,8 @@ def rank_as_users(url: str, pool: str, users: int, seconds: float) -> list[float
         with httpx.Client(base_url=url, timeout=60) as client:
             while time.perf_counter() < end:
                 start = time.perf_counter()
-                answer = client.post(
-                    f"/api/pools/{pool}/rank", json={"job_description": make_job(rng)}
-                )
+                wanted = {"job_description": make_job(rng), "filters": make_filters(rng, keywords)}
+                answer = client.post(f"/api/pools/{pool}/rank", json=wanted)
                 durations.append(time.perf_counter() - start)
                 if answer.status_code != 200:
                     errors.append(f"{answer.status_code} {answer.text[:100]}")
@@ -109,6 +119,7 @@ def main() -> None:
     parser.add_argument("--docx", type=float, default=0.2, help="share of DOCX files")
     parser.add_argument("--users", type=int, default=20)
     parser.add_argument("--seconds", type=float, default=10, help="for each measurement")
+    parser.add_argument("--keywords", type=int, default=5, help="filters of the last rankings")
     parser.add_argument("--keep", action="store_true", help="do not delete the pool")
     args = parser.parse_args()
 
@@ -145,6 +156,8 @@ def main() -> None:
             for users in (1, args.users):
                 durations = rank_as_users(args.url, pool, users, args.seconds)
                 report(f"Finished pool, {users} users", durations, args.seconds)
+                durations = rank_as_users(args.url, pool, users, args.seconds, args.keywords)
+                report(f"  with {args.keywords} keywords", durations, args.seconds)
         finally:
             if not args.keep:
                 client.delete(f"/api/pools/{pool}")

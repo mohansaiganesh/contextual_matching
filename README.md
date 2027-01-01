@@ -33,7 +33,7 @@
   <img src="https://img.shields.io/badge/Python-3.10%2B-F97316?style=for-the-badge&labelColor=18181B" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/PyTorch-2.5%2B-F97316?style=for-the-badge&labelColor=18181B" alt="PyTorch 2.5+">
   <img src="https://img.shields.io/badge/React-19-F97316?style=for-the-badge&labelColor=18181B" alt="React 19">
-  <img src="https://img.shields.io/badge/Tests-75-F97316?style=for-the-badge&labelColor=18181B" alt="75 tests">
+  <img src="https://img.shields.io/badge/Tests-172-F97316?style=for-the-badge&labelColor=18181B" alt="172 tests">
   <!-- Last-commit badge needs the GitHub owner/repo. -->
   <img src="https://img.shields.io/github/last-commit/<!-- TODO: GH_USER -->/<!-- TODO: GH_REPO -->?style=for-the-badge&color=F97316&labelColor=18181B" alt="Last Commit">
 </p>
@@ -150,6 +150,8 @@ Measured on a laptop with an RTX 4060 (8 GB), with made-up resumes and `scripts/
 | Ranking a pool of 5,000 resumes, one user | half under 12 ms, 95% under 17 ms |
 | The same with 20 users at once | half under 94 ms, 95% under 132 ms |
 | 20 users ranking while resumes are being added | half under 167 ms, 95% under 233 ms |
+| Ranking the same pool with five keywords it has not seen before, one user | half under 43 ms, 95% under 82 ms |
+| The same with 20 users at once, each with new keywords | half under 0.7 s, 95% under 1.1 s |
 | Adding resumes, once per resume | about 44 per second, so 5,000 take 114 seconds |
 
 Without a GPU, 20 users rank a small pool in about 1.2 seconds, but adding takes more than half a second per resume, so thousands of resumes need close to an hour.
@@ -200,6 +202,7 @@ Without a GPU, 20 users rank a small pool in about 1.2 seconds, but adding takes
 
 - ✅ **Combined ranking:** keyword and meaning scores are merged into one order, and each resume shows both parts.
 - ✅ **Saved pools:** add up to 20,000 resumes once and rank them as often as you like. You can rank while resumes are still being added, and adding continues after a restart.
+- ✅ **Keyword filters and a checklist:** set what a resume must have, what would be nice and what rules it out. The list shows only resumes that fit, says how many are hidden, and names what each one lacks. "JS" also finds "JavaScript". It works without a job description too.
 - ✅ **Shows why a resume ranks where it does:** open a ranked resume to see it beside the job description, with the matching keywords in amber on both sides and the sentences that raise the meaning score most in blue. Numbers join the sentences that are closest. Press a word or a sentence to find its partner.
 - ✅ **Several users at once:** one worker owns the model and serves rankings before new resumes. When too many people wait, the server says so instead of slowing down for everyone.
 - ✅ **Says when nobody fits:** if even the best resume is far from the field of the job, a notice says so. It needs a job description of at least 50 words, and it cannot tell a wrong IT role from the right one.
@@ -399,7 +402,7 @@ contextual_matching
 ┃ ┣ 📂 data                      # corpus reader, dataset builders, PyTorch dataset
 ┃ ┣ 📂 evaluation                # metrics and benchmark
 ┃ ┣ 📂 models                    # dual encoder, contrastive loss, local model loading
-┃ ┣ 📂 retrieval                 # BM25, DPR, MiniLM and combined scorers, and what they come from
+┃ ┣ 📂 retrieval                 # BM25, DPR, MiniLM and combined scorers, what they come from, keyword filters
 ┃ ┣ 📂 training                  # training loop
 ┃ ┣ 📜 api.py, middleware.py     # FastAPI app, size limit and request log
 ┃ ┣ 📜 cli.py                    # cmatch commands
@@ -458,6 +461,24 @@ contextual_matching
 4. Press **Rank**. The first run takes longer because it also loads the model.
 5. Switch the order between **Combined**, **Keywords** and **Meaning**, and click a resume, on its sheet or in the list, to read it in full.
 
+### Filter by keywords
+
+Type keywords below the job description and press Enter after each one:
+
+| Field | What it does |
+| --- | --- |
+| Must have | Hides every resume without it |
+| Nice to have | Hides nothing and keeps the order. Each row says how many of them the resume has, and which are missing |
+| Exclude | Hides every resume with it |
+
+- **Either of several:** `Java or Kotlin` is one keyword that either word meets.
+- **Phrases:** `project manager` must be written together, in this order.
+- **Other names count:** "JS" finds "JavaScript", "K8s" finds "Kubernetes", "test" finds "tests" and "front end" finds "front-end". The names come from a short list in `retrieval/filters.py`, and the page shows which ones it used. Other forms, such as "testing", do not count.
+- **Scores stay the same.** Hidden resumes still count in them, so the best resume in the list can have less than 1.00.
+- **Without a job description,** the resumes are ranked by the must-have and nice-to-have keywords alone. That order needs the same word, so a resume with only "JS" is listed for "JavaScript" but scores low.
+
+> ⚠️ **A must-have can hide the right person,** who describes the skill in words that the list does not know. Press **Show hidden** to see who was left out and why, and use "nice to have" when you are not sure.
+
 ### Why a resume ranks there
 
 A resume that is opened after a ranking stands beside the job description, and both are marked in two colors. The two buttons above the texts hide or show each of them, and the eye on a button says which it is. **How to read this** below them has the rules in short. A small window shows one of the two texts at a time, with a switch between **Job description** and **Resume**; pressing a mark flips to its partner in the other text.
@@ -501,6 +522,9 @@ If you build the page with a local `references/` folder, it also offers made-up 
 ```bash
 # Rank a folder of resumes (.txt, .pdf, .docx) against a job description
 cmatch rank path/to/job_description.txt path/to/resumes
+
+# Only resumes with Python and one of two databases, without interns; say who lacks AWS
+cmatch rank job.txt resumes --must Python --must "PostgreSQL or MySQL" --nice AWS --exclude intern
 
 # Save thousands of resumes once, then rank them for any job
 cmatch pool create "Applicants"                    # prints the ID of the pool
@@ -558,8 +582,9 @@ There is no fixed roadmap. These are the open gaps that the current limits point
 
 - ⚖️ Check the rankings for bias.
 - 🔐 Add a login and rate limits, which are needed before others can use the server.
-- 🔍 Show which job requirements have no match in a resume.
-- 🔤 Match different forms of a word, such as "test" and "tests".
+- 🔍 Suggest keywords from the job description, and mark them in the resume. The checklist only knows the ones you type.
+- 📌 Shortlist or reject resumes, add notes, and export the result. This needs a new database format.
+- 🔤 Match different forms of a word, such as "test" and "tests", in the keyword score too. Only the filters do that now.
 - 📚 Find out whether the meaning score should weigh less in large pools, where keywords alone do as well.
 - 📏 Show an error range next to each benchmark percentage.
 - 👍 Collect "good match" and "not a match" feedback, with consent, as future test and training data.
